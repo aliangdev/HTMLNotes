@@ -1,0 +1,11 @@
+node_modules/
+notes-index.json
+/方案选型.md
+.svn/
+.screenshots/
+.trae-html-share-packages/
+dist/
+out/
+*.log
+Thumbs.db
+.DS_Store

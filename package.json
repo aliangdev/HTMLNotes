@@ -1,0 +1,64 @@
+{
+  "name": "htmlnotes",
+  "productName": "HTMLNotes",
+  "version": "1.0.0",
+  "description": "本地 HTML 笔记管理软件",
+  "author": {
+    "name": "aliangdev（微信公众号「启源领视」）",
+    "email": "aliangdev@163.com"
+  },
+  "license": "MIT",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable nsis --publish never"
+  },
+  "build": {
+    "appId": "com.aliangdev.htmlnotes",
+    "productName": "HTMLNotes",
+    "copyright": "Copyright © 2026 aliangdev（微信公众号「启源领视」）",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "LICENSE"
+    ],
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "HTMLNotes-${version}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "HTMLNotes",
+      "artifactName": "HTMLNotes-Setup-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

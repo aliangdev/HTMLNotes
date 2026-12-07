@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https: http: file:; style-src 'self' 'unsafe-inline' file: https: http:; script-src 'self'; frame-src 'self' data: blob:; child-src 'self' data: blob:; font-src 'self' data: file: https: http:;">
+    <title>HTMLNotes</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="note.css">
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="brand">
+                    <img class="brand-mark" src="assets/app-icon.png" alt="HTMLNotes">
+                    <span class="brand-name">HTMLNotes</span>
+                </div>
+            </div>
+
+            <div class="sidebar-search">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <path d="M20 20l-3.5-3.5"></path>
+                </svg>
+                <input id="search-input" type="text" placeholder="搜索笔记" autocomplete="off" spellcheck="false">
+            </div>
+
+            <div class="sidebar-actions">
+                <button class="sidebar-action" id="new-file-btn" title="新建 HTML 文件 (Ctrl+N)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+                        <path d="M14 3v5h5"></path>
+                        <path d="M12 11v6"></path>
+                        <path d="M9 14h6"></path>
+                    </svg>
+                    <span>新建文件</span>
+                </button>
+                <button class="sidebar-action" id="new-folder-btn" title="新建文件夹">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                        <path d="M12 10v6"></path>
+                        <path d="M9 13h6"></path>
+                    </svg>
+                    <span>新建文件夹</span>
+                </button>
+                <button class="sidebar-action" id="import-files-btn" title="导入外部 HTML 文件">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+                        <path d="M14 3v5h5"></path>
+                        <path d="M12 11v6"></path>
+                        <path d="M9.5 14.5L12 17l2.5-2.5"></path>
+                    </svg>
+                    <span>导入文件</span>
+                </button>
+                <button class="sidebar-action" id="import-folder-btn" title="导入外部文件夹">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                        <path d="M12 10v6"></path>
+                        <path d="M9.5 13.5L12 16l2.5-2.5"></path>
+                    </svg>
+                    <span>导入文件夹</span>
+                </button>
+            </div>
+
+            <nav class="note-list" id="note-list" aria-label="笔记列表"></nav>
+
+            <div class="sidebar-footer">
+                <button class="hidden-items-btn" id="hidden-items-btn" hidden title="恢复已从列表移除的项目">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 3l18 18"></path>
+                        <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
+                        <path d="M9.9 4.2A10.8 10.8 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.2 3.2"></path>
+                        <path d="M6.6 6.6C4.3 8.3 3 10.7 3 12c0 0 3 8 10 8a10.8 10.8 0 0 0 5.4-1.4"></path>
+                    </svg>
+                    <span>已移除 <span id="hidden-count">0</span> 项</span>
+                </button>
+                <button class="vault-btn" id="vault-btn" title="切换笔记库">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                    </svg>
+                    <span class="vault-path" id="vault-path"></span>
+                </button>
+                <button class="sidebar-copyright" id="copyright-btn" title="版权与开源许可">
+                    <span>© 2026 aliangdev</span>
+                    <span>微信公众号「启源领视」· MIT</span>
+                    <span>aliangdev@163.com</span>
+                </button>
+            </div>
+        </aside>
+
+        <main class="main">
+            <div class="empty-state" id="empty-state">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+                        <path d="M14 3v5h5"></path>
+                        <path d="M8.5 13h7"></path>
+                        <path d="M8.5 17h4.5"></path>
+                    </svg>
+                </div>
+                <h2>这里还没有打开的笔记</h2>
+                <p>新建一篇笔记，开始记录你的想法。<br>笔记会以 HTML 文件保存在本地文件夹中。</p>
+                <button class="primary-btn" id="empty-new-btn">新建文件</button>
+            </div>
+
+            <section class="note-view" id="note-view" hidden>
+                <div class="topbar">
+                    <div class="topbar-meta">
+                        <span id="save-status" class="save-status" data-state="saved">已保存</span>
+                        <span class="meta-dot">·</span>
+                        <span id="word-count" class="word-count">0 字</span>
+                    </div>
+                    <div class="topbar-actions">
+                        <div class="mode-switch" id="mode-switch" role="tablist" aria-label="编辑模式">
+                            <button class="mode-btn is-active" data-mode="edit" role="tab" aria-selected="true">编辑</button>
+                            <button class="mode-btn" data-mode="source" role="tab" aria-selected="false">源码</button>
+                        </div>
+                        <button class="icon-btn" id="reveal-btn" title="在文件夹中显示">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                            </svg>
+                        </button>
+                        <button class="icon-btn" id="delete-note-btn" title="删除笔记">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 7h16"></path>
+                                <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                                <path d="M6.5 7l1 13h9l1-13"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="editor-scroll" id="editor-scroll">
+                    <div class="editor-page" id="editor-page">
+                        <textarea id="title-input" class="title-input" rows="1" placeholder="无标题" spellcheck="false"></textarea>
+
+                        <div class="toolbar" id="toolbar">
+                            <button class="tool-btn" data-command="undo" title="撤销">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M9 14L4 9l5-5"></path>
+                                    <path d="M4 9h10a6 6 0 0 1 0 12h-2"></path>
+                                </svg>
+                            </button>
+                            <button class="tool-btn" data-command="redo" title="重做">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M15 14l5-5-5-5"></path>
+                                    <path d="M20 9H10a6 6 0 0 0 0 12h2"></path>
+                                </svg>
+                            </button>
+
+                            <span class="toolbar-sep"></span>
+
+                            <div class="block-select-wrap">
+                                <select id="block-select" class="block-select" title="段落样式">
+                                    <option value="<p>">正文</option>
+                                    <option value="<h1>">标题 1</option>
+                                    <option value="<h2>">标题 2</option>
+                                    <option value="<h3>">标题 3</option>
+                                    <option value="<blockquote>">引用</option>
+                                    <option value="<pre>">代码块</option>
+                                </select>
+                                <svg class="block-select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M6 9l6 6 6-6"></path>
+                                </svg>
+                            </div>
+
+                            <span class="toolbar-sep"></span>
+
+                            <button class="tool-btn" data-command="bold" title="加粗 (Ctrl+B)">
+                                <span class="tool-glyph glyph-bold">B</span>
+                            </button>
+                            <button class="tool-btn" data-command="italic" title="斜体 (Ctrl+I)">
+                                <span class="tool-glyph glyph-italic">I</span>
+                            </button>
+                            <button class="tool-btn" data-command="underline" title="下划线 (Ctrl+U)">
+                                <span class="tool-glyph glyph-underline">U</span>
+                            </button>
+                            <button class="tool-btn" data-command="strikeThrough" title="删除线">
+                                <span class="tool-glyph glyph-strike">S</span>
+                            </button>
+                            <button class="tool-btn" id="link-btn" title="添加链接">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6"></path>
+                                    <path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"></path>
+                                </svg>
+                            </button>
+
+                            <span class="toolbar-sep"></span>
+
+                            <button class="tool-btn" data-command="insertUnorderedList" title="无序列表">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                                    <circle cx="4.5" cy="6.5" r="1" fill="currentColor" stroke="none"></circle>
+                                    <circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"></circle>
+                                    <circle cx="4.5" cy="17.5" r="1" fill="currentColor" stroke="none"></circle>
+                                    <path d="M9 6.5h11"></path>
+                                    <path d="M9 12h11"></path>
+                                    <path d="M9 17.5h11"></path>
+                                </svg>
+                            </button>
+                            <button class="tool-btn" data-command="insertOrderedList" title="有序列表">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                                    <path d="M9 6.5h11"></path>
+                                    <path d="M9 12h11"></path>
+                                    <path d="M9 17.5h11"></path>
+                                    <text x="2.4" y="8.4" font-size="6.5" fill="currentColor" stroke="none" font-family="Arial, sans-serif">1</text>
+                                    <text x="2.4" y="13.9" font-size="6.5" fill="currentColor" stroke="none" font-family="Arial, sans-serif">2</text>
+                                    <text x="2.4" y="19.4" font-size="6.5" fill="currentColor" stroke="none" font-family="Arial, sans-serif">3</text>
+                                </svg>
+                            </button>
+                            <button class="tool-btn" data-command="insertHorizontalRule" title="分割线">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                                    <path d="M4 12h16"></path>
+                                </svg>
+                            </button>
+
+                            <span class="toolbar-sep"></span>
+
+                            <button class="tool-btn" id="image-btn" title="插入图片">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="4.5" width="18" height="15" rx="2"></rect>
+                                    <circle cx="8.5" cy="9.5" r="1.5"></circle>
+                                    <path d="M4 17l5-5 4 4 2.5-2.5L20 18"></path>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <div class="note-body note-content" id="note-body" contenteditable="true" spellcheck="false" data-placeholder="输入内容，或粘贴、拖入图片…"></div>
+
+                        <iframe id="external-frame" class="external-frame" sandbox="allow-same-origin" title="HTML 笔记内容" hidden></iframe>
+
+                        <div class="source-view" id="source-view" hidden>
+                            <div class="source-pane">
+                                <div class="pane-head">
+                                    <span class="pane-label">HTML 源码</span>
+                                    <span class="pane-hint" id="source-hint">脚本与样式标签会被移除</span>
+                                </div>
+                                <textarea id="source-textarea" spellcheck="false"></textarea>
+                            </div>
+                            <div class="preview-pane">
+                                <div class="pane-head">
+                                    <span class="pane-label">实时预览</span>
+                                </div>
+                                <iframe id="preview-frame" class="preview-frame" sandbox="allow-same-origin" title="实时预览"></iframe>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <input type="file" id="image-input" accept="image/*" multiple hidden>
+
+    <div class="image-toolbar" id="image-toolbar" hidden>
+        <button class="image-tool-btn" data-image-action="left" title="左对齐">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 6h16"></path>
+                <path d="M4 12h10"></path>
+                <path d="M4 18h13"></path>
+            </svg>
+        </button>
+        <button class="image-tool-btn" data-image-action="center" title="居中">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 6h16"></path>
+                <path d="M7 12h10"></path>
+                <path d="M6 18h12"></path>
+            </svg>
+        </button>
+        <button class="image-tool-btn" data-image-action="right" title="右对齐">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 6h16"></path>
+                <path d="M10 12h10"></path>
+                <path d="M7 18h13"></path>
+            </svg>
+        </button>
+        <span class="image-toolbar-sep"></span>
+        <button class="image-tool-btn" data-image-action="delete" title="删除图片">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16"></path>
+                <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                <path d="M6.5 7l1 13h9l1-13"></path>
+            </svg>
+        </button>
+    </div>
+
+    <div class="context-menu" id="context-menu" hidden>
+        <button class="context-menu-item" id="context-hide">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 3l18 18"></path>
+                <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
+                <path d="M9.9 4.2A10.8 10.8 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.2 3.2"></path>
+                <path d="M6.6 6.6C4.3 8.3 3 10.7 3 12c0 0 3 8 10 8a10.8 10.8 0 0 0 5.4-1.4"></path>
+            </svg>
+            <span>从列表中移除</span>
+        </button>
+        <div class="context-menu-sep"></div>
+        <button class="context-menu-item danger" id="context-delete">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16"></path>
+                <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                <path d="M6.5 7l1 13h9l1-13"></path>
+            </svg>
+            <span id="context-delete-label">删除文件</span>
+        </button>
+    </div>
+
+    <div class="modal-overlay" id="modal-overlay" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <h3 id="modal-title"></h3>
+            <p id="modal-desc"></p>
+            <div class="modal-field" id="modal-field" hidden>
+                <input id="modal-input" type="text" spellcheck="false">
+            </div>
+            <div class="modal-actions">
+                <button class="ghost-btn" id="modal-contact" hidden>发送邮件</button>
+                <button class="ghost-btn" id="modal-cancel">取消</button>
+                <button class="primary-btn" id="modal-confirm">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-stack" id="toast-stack"></div>
+
+    <script src="renderer.js"></script>
+</body>
+</html>
