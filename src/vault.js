@@ -363,7 +363,7 @@ async function read_note(vault_path, note_id)
         title: title,
         kind: 'html',
         html: raw,
-        base_url: pathToFileURL(path.dirname(file_path) + path.sep).href,
+        base_url: pathToFileURL(file_path).href,
         updated: stat.mtimeMs,
     };
 }
@@ -595,6 +595,32 @@ function to_relative(vault_path, full_path)
     return path.relative(vault_path, full_path).split(path.sep).join('/');
 }
 
+async function find_page_assets(source_path)
+{
+    const folder = path.dirname(source_path);
+    const stem = path.basename(source_path, path.extname(source_path));
+    const candidates = [
+        path.join(folder, `${stem}_files`),
+        path.join(folder, `${stem}.files`),
+    ];
+    for (const candidate of candidates)
+    {
+        try
+        {
+            const stat = await fs.stat(candidate);
+            if (stat.isDirectory())
+            {
+                return candidate;
+            }
+        }
+        catch (err)
+        {
+            /* 继续尝试下一个候选目录 */
+        }
+    }
+    return '';
+}
+
 async function import_files(vault_path, parent_rel, source_paths)
 {
     const parent = normalize_rel(parent_rel);
@@ -616,6 +642,21 @@ async function import_files(vault_path, parent_rel, source_paths)
         }
         const destination = await unique_file_destination(target_dir, path.basename(source_path));
         await fs.copyFile(source_path, destination);
+
+        const assets_dir = await find_page_assets(source_path);
+        if (assets_dir)
+        {
+            await fs.cp(assets_dir, path.join(target_dir, path.basename(assets_dir)), {
+                recursive: true,
+                force: false,
+                errorOnExist: false,
+                filter: (item) =>
+                {
+                    return !IGNORED_DIRS.has(path.basename(item));
+                },
+            });
+        }
+
         note_ids.push(to_relative(vault_path, destination));
     }
 

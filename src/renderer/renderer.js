@@ -41,6 +41,11 @@
         note_view: document.getElementById('note-view'),
         save_status: document.getElementById('save-status'),
         word_count: document.getElementById('word-count'),
+        browse_title: document.getElementById('browse-title'),
+        topbar_meta: document.querySelector('.topbar-meta'),
+        browse_host: document.getElementById('browse-host'),
+        scripted_host: document.getElementById('scripted-host'),
+        script_edit_btn: document.getElementById('script-edit-btn'),
         mode_switch: document.getElementById('mode-switch'),
         reveal_btn: document.getElementById('reveal-btn'),
         delete_note_btn: document.getElementById('delete-note-btn'),
@@ -85,6 +90,12 @@
         selected_folder: '',
         kind: 'app',
         mode: 'edit',
+        mode_by_kind: { app: 'edit', html: 'browse' },
+        script_edit: read_script_edit_preference(),
+        script_bounds_frame: 0,
+        script_count: null,
+        script_selection: null,
+        browse_bounds_frame: 0,
         vault_path: '',
         search: '',
         dirty: false,
@@ -96,7 +107,6 @@
         external_range: null,
         external_ready: false,
         external_token: 0,
-        external_observer: null,
         select_token: 0,
         busy: false,
         deleting: false,
@@ -119,6 +129,7 @@
         }
 
         bind_events();
+        bind_browse_events();
 
         try
         {
@@ -315,6 +326,14 @@
             });
         }
 
+        ui.script_edit_btn.addEventListener('click', () =>
+        {
+            toggle_script_edit().catch((err) =>
+            {
+                show_toast('切换脚本渲染失败：' + error_message(err));
+            });
+        });
+
         ui.source_textarea.addEventListener('input', () =>
         {
             schedule_save();
@@ -385,10 +404,111 @@
         window.addEventListener('resize', () =>
         {
             resize_title();
-            resize_external_frame();
+            schedule_browse_bounds();
+            schedule_scripted_bounds();
             hide_row_menu();
             ui.image_toolbar.hidden = true;
         });
+    }
+
+    function bind_browse_events()
+    {
+        if (window.ResizeObserver && ui.browse_host)
+        {
+            new ResizeObserver(() =>
+            {
+                schedule_browse_bounds();
+            }).observe(ui.browse_host);
+        }
+
+        if (window.ResizeObserver && ui.scripted_host)
+        {
+            new ResizeObserver(() =>
+            {
+                schedule_scripted_bounds();
+            }).observe(ui.scripted_host);
+        }
+
+        if (typeof api.on_browse_navigate_note === 'function')
+        {
+            api.on_browse_navigate_note((note_id) =>
+            {
+                if (note_id && state.notes.some((note) => note.id === note_id))
+                {
+                    select_note(note_id, { force: true }).catch(() => {});
+                }
+            });
+        }
+
+        if (typeof api.on_browse_load_error === 'function')
+        {
+            api.on_browse_load_error((message) =>
+            {
+                show_toast('页面加载失败：' + message);
+            });
+        }
+
+        if (typeof api.on_browse_shortcut === 'function')
+        {
+            api.on_browse_shortcut((key) =>
+            {
+                if (key === 'f')
+                {
+                    ui.search_input.focus();
+                    ui.search_input.select();
+                }
+                else if (key === 'n')
+                {
+                    prompt_new_file();
+                }
+                else if (key === 's' && is_script_edit_active())
+                {
+                    save_now({ force: true }).catch(() => {});
+                }
+            });
+        }
+
+        if (typeof api.on_script_ready === 'function')
+        {
+            api.on_script_ready((payload) =>
+            {
+                if (!is_script_edit_active())
+                {
+                    return;
+                }
+                state.script_count = payload && typeof payload.count === 'number' ? payload.count : null;
+                update_word_count();
+            });
+        }
+
+        if (typeof api.on_script_input === 'function')
+        {
+            api.on_script_input((payload) =>
+            {
+                if (!is_script_edit_active())
+                {
+                    return;
+                }
+                state.script_count = payload && typeof payload.count === 'number' ? payload.count : null;
+                state.dirty = true;
+                set_save_status('未保存', 'dirty');
+                update_word_count();
+                schedule_save();
+            });
+        }
+
+        if (typeof api.on_script_selection === 'function')
+        {
+            api.on_script_selection((payload) =>
+            {
+                if (!is_script_edit_active())
+                {
+                    return;
+                }
+                state.script_selection = payload || null;
+                apply_script_toolbar_state(state.script_selection);
+            });
+        }
     }
 
     function set_vault(vault_path)
@@ -830,7 +950,9 @@
             left = event && typeof event.clientX === 'number' ? event.clientX : 0;
             top = event && typeof event.clientY === 'number' ? event.clientY : 0;
         }
-        left = Math.max(8, Math.min(left, window.innerWidth - menu_rect.width - 8));
+        const list_rect = ui.note_list.getBoundingClientRect();
+        const max_left = Math.max(8, list_rect.right - menu_rect.width - 6);
+        left = Math.max(8, Math.min(left, max_left));
         top = Math.max(8, Math.min(top, window.innerHeight - menu_rect.height - 8));
         ui.context_menu.style.left = `${Math.round(left)}px`;
         ui.context_menu.style.top = `${Math.round(top)}px`;
@@ -1129,6 +1251,11 @@
             return;
         }
 
+        if (is_script_edit_active())
+        {
+            api.script_edit_disable().catch(() => {});
+        }
+        hide_browse_view();
         const token = ++state.select_token;
         let note = null;
         try
@@ -1145,8 +1272,10 @@
             return;
         }
 
+        const kind = note.kind || 'app';
         state.current = note;
-        state.kind = note.kind || 'app';
+        state.kind = kind;
+        state.mode = state.mode_by_kind[kind] || (kind === 'html' ? 'browse' : 'edit');
         state.dirty = false;
         clearTimeout(state.save_timer);
         clear_image_selection();
@@ -1159,26 +1288,30 @@
         ui.note_view.hidden = false;
         ui.editor_scroll.scrollTop = 0;
         ui.title_input.value = note.title === DEFAULT_TITLE ? '' : note.title;
+        ui.browse_title.textContent = note.title || DEFAULT_TITLE;
 
-        if (state.kind === 'html')
+        if (kind === 'html')
         {
             ui.note_body.hidden = true;
             ui.note_body.innerHTML = '';
+            ui.source_textarea.value = note.html || '';
             if (state.mode === 'edit')
             {
-                const loaded = await load_external_document(note.html || '');
-                if (token !== state.select_token)
+                if (!state.script_edit)
                 {
-                    return;
-                }
-                if (!loaded)
-                {
-                    show_toast('HTML 文档渲染失败，请尝试源码模式');
+                    const loaded = await load_external_document(note.html || '');
+                    if (token !== state.select_token)
+                    {
+                        return;
+                    }
+                    if (!loaded)
+                    {
+                        show_toast('HTML 文档渲染失败，请尝试源码模式');
+                    }
                 }
             }
-            else
+            else if (state.mode === 'source')
             {
-                ui.source_textarea.value = note.html || '';
                 reset_source_scroll();
                 update_preview();
             }
@@ -1205,6 +1338,15 @@
         set_last_note_id(note.id);
         scroll_active_into_view();
 
+        if (state.mode === 'browse')
+        {
+            open_browse_current();
+        }
+        else if (state.mode === 'edit' && kind === 'html' && state.script_edit)
+        {
+            open_script_edit_view();
+        }
+
         if (opts.focus_title)
         {
             ui.title_input.focus();
@@ -1213,6 +1355,289 @@
         {
             focus_current_editor();
         }
+    }
+
+    function current_browse_bounds()
+    {
+        if (ui.browse_host.hidden)
+        {
+            return null;
+        }
+        const rect = ui.browse_host.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2)
+        {
+            return null;
+        }
+        return {
+            x: rect.left,
+            y: rect.top,
+            width: rect.width,
+            height: rect.height,
+        };
+    }
+
+    function schedule_browse_bounds()
+    {
+        if (state.mode !== 'browse' || !state.current)
+        {
+            return;
+        }
+        if (state.browse_bounds_frame)
+        {
+            window.cancelAnimationFrame(state.browse_bounds_frame);
+        }
+        state.browse_bounds_frame = window.requestAnimationFrame(() =>
+        {
+            state.browse_bounds_frame = 0;
+            if (state.mode !== 'browse')
+            {
+                return;
+            }
+            const bounds = current_browse_bounds();
+            if (bounds)
+            {
+                api.browse_set_bounds(bounds);
+            }
+        });
+    }
+
+    function open_browse_current()
+    {
+        if (!state.current || state.mode !== 'browse')
+        {
+            return;
+        }
+        const note_id = state.current.id;
+        const token = state.select_token;
+        window.requestAnimationFrame(() =>
+        {
+            if (token !== state.select_token || !state.current || state.current.id !== note_id || state.mode !== 'browse')
+            {
+                return;
+            }
+            const bounds = current_browse_bounds();
+            if (!bounds)
+            {
+                return;
+            }
+            api.browse_open({ id: note_id, bounds: bounds }).catch((err) =>
+            {
+                show_toast('浏览页面打开失败：' + error_message(err));
+            });
+        });
+    }
+
+    function show_browse_view()
+    {
+        if (!state.current || state.mode !== 'browse')
+        {
+            return;
+        }
+        const bounds = current_browse_bounds();
+        if (!bounds)
+        {
+            return;
+        }
+        api.browse_show(bounds).catch(() => {});
+    }
+
+    function hide_browse_view()
+    {
+        api.browse_hide().catch(() => {});
+    }
+
+    async function reload_current_note()
+    {
+        if (!state.current)
+        {
+            return null;
+        }
+        try
+        {
+            const note = await api.read_note(state.current.id);
+            state.current = note;
+            ui.title_input.value = note.title === DEFAULT_TITLE ? '' : note.title;
+            ui.browse_title.textContent = note.title || DEFAULT_TITLE;
+            return note;
+        }
+        catch (err)
+        {
+            return state.current;
+        }
+    }
+
+    function read_script_edit_preference()
+    {
+        try
+        {
+            return window.localStorage.getItem('htmlnotes:script-edit') === '1';
+        }
+        catch (err)
+        {
+            return false;
+        }
+    }
+
+    function save_script_edit_preference()
+    {
+        try
+        {
+            window.localStorage.setItem('htmlnotes:script-edit', state.script_edit ? '1' : '0');
+        }
+        catch (err)
+        {
+            /* 忽略存储失败 */
+        }
+    }
+
+    function is_script_edit_active()
+    {
+        return !!(state.current && state.current.kind === 'html' && state.mode === 'edit' && state.script_edit);
+    }
+
+    function current_scripted_bounds()
+    {
+        if (ui.scripted_host.hidden)
+        {
+            return null;
+        }
+        const rect = ui.scripted_host.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2)
+        {
+            return null;
+        }
+        return {
+            x: rect.left,
+            y: rect.top,
+            width: rect.width,
+            height: rect.height,
+        };
+    }
+
+    function schedule_scripted_bounds()
+    {
+        if (!is_script_edit_active())
+        {
+            return;
+        }
+        if (state.script_bounds_frame)
+        {
+            window.cancelAnimationFrame(state.script_bounds_frame);
+        }
+        state.script_bounds_frame = window.requestAnimationFrame(() =>
+        {
+            state.script_bounds_frame = 0;
+            if (!is_script_edit_active())
+            {
+                return;
+            }
+            const bounds = current_scripted_bounds();
+            if (bounds)
+            {
+                api.script_edit_set_bounds(bounds);
+            }
+        });
+    }
+
+    function open_script_edit_view()
+    {
+        if (!is_script_edit_active())
+        {
+            return;
+        }
+        const note_id = state.current.id;
+        const token = state.select_token;
+        state.script_count = null;
+        state.script_selection = null;
+        clear_toolbar_state();
+        window.requestAnimationFrame(() =>
+        {
+            if (token !== state.select_token || !is_script_edit_active() || state.current.id !== note_id)
+            {
+                return;
+            }
+            const bounds = current_scripted_bounds();
+            if (!bounds)
+            {
+                return;
+            }
+            api.script_edit_enable({ id: note_id, bounds: bounds }).catch((err) =>
+            {
+                show_toast('脚本渲染打开失败：' + error_message(err));
+            });
+        });
+    }
+
+    function show_scripted_view()
+    {
+        if (!is_script_edit_active())
+        {
+            return;
+        }
+        const bounds = current_scripted_bounds();
+        if (!bounds)
+        {
+            return;
+        }
+        api.browse_show(bounds).catch(() => {});
+    }
+
+    function apply_script_toolbar_state(selection)
+    {
+        if (!selection)
+        {
+            clear_toolbar_state();
+            return;
+        }
+        for (const command of TRACKED_COMMANDS)
+        {
+            const button = state.command_buttons.get(command);
+            if (button)
+            {
+                button.classList.toggle('is-active', selection[command] === true);
+            }
+        }
+        const block = selection.block || '';
+        ui.block_select.value = BLOCK_TAGS.includes(block) ? `<${block}>` : '<p>';
+    }
+
+    async function toggle_script_edit()
+    {
+        if (!state.current || state.current.kind !== 'html' || state.mode !== 'edit')
+        {
+            return;
+        }
+
+        try
+        {
+            await flush_save();
+        }
+        catch (err)
+        {
+            return;
+        }
+
+        if (state.script_edit)
+        {
+            state.script_edit = false;
+            save_script_edit_preference();
+            api.script_edit_disable().catch(() => {});
+            const note = await reload_current_note();
+            const html = note && typeof note.html === 'string' ? note.html : (state.current.html || '');
+            apply_mode();
+            await load_external_document(html);
+            update_word_count();
+            return;
+        }
+
+        state.script_edit = true;
+        save_script_edit_preference();
+        await reload_current_note();
+        state.mode = 'edit';
+        state.mode_by_kind.html = 'edit';
+        apply_mode();
+        update_word_count();
+        open_script_edit_view();
     }
 
     function scroll_active_into_view()
@@ -1235,19 +1660,17 @@
     {
         state.select_token += 1;
         state.external_token += 1;
+        api.script_edit_disable().catch(() => {});
         state.current = null;
         state.kind = 'app';
         state.external_ready = false;
         state.dirty = false;
         clearTimeout(state.save_timer);
         clear_image_selection();
+        api.script_edit_disable().catch(() => {});
+        hide_browse_view();
         state.last_range = null;
         state.external_range = null;
-        if (state.external_observer)
-        {
-            state.external_observer.disconnect();
-            state.external_observer = null;
-        }
         ui.note_view.hidden = true;
         ui.empty_state.hidden = false;
         ui.editor_page.classList.remove('is-external');
@@ -1487,6 +1910,8 @@
         state.dirty = false;
         clearTimeout(state.save_timer);
         clear_image_selection();
+        api.script_edit_disable().catch(() => {});
+        hide_browse_view();
         state.last_range = null;
         state.external_range = null;
         await refresh_library();
@@ -1543,6 +1968,8 @@
             state.current = null;
             state.kind = 'app';
             state.external_ready = false;
+            api.script_edit_disable().catch(() => {});
+            hide_browse_view();
             state.selected_folder = '';
             state.expanded_initialized = false;
             state.expanded_folders.clear();
@@ -1587,25 +2014,40 @@
 
     function apply_mode()
     {
+        const is_browse = state.mode === 'browse';
         const is_source = state.mode === 'source';
         const is_external = !!state.current && state.current.kind === 'html';
+        const is_external_edit = is_external && !is_source && !is_browse;
+        const use_script_edit = is_external_edit && state.script_edit;
 
-        ui.toolbar.hidden = is_source;
+        ui.toolbar.hidden = is_source || is_browse;
         ui.source_view.hidden = !is_source;
+        ui.editor_scroll.hidden = is_browse;
+        ui.browse_host.hidden = !is_browse;
+        ui.browse_title.hidden = !is_browse;
+        ui.title_input.hidden = is_browse;
+        ui.topbar_meta.classList.toggle('is-browse', is_browse);
+        ui.script_edit_btn.hidden = !is_external_edit;
+        ui.script_edit_btn.setAttribute('aria-pressed', state.script_edit ? 'true' : 'false');
+
         ui.editor_page.classList.toggle('source-mode', is_source);
-        ui.editor_page.classList.toggle('is-external', is_external);
-        ui.editor_scroll.classList.toggle('is-external', is_external);
+        ui.editor_page.classList.toggle('is-external', is_external && !is_browse);
+        ui.editor_scroll.classList.toggle('is-external', is_external && !is_browse);
+        ui.editor_page.classList.toggle('is-external-edit', is_external_edit);
+        ui.editor_scroll.classList.toggle('is-external-edit', is_external_edit);
 
         if (is_external)
         {
             ui.note_body.hidden = true;
-            ui.external_frame.hidden = is_source;
+            ui.external_frame.hidden = is_source || is_browse || use_script_edit;
+            ui.scripted_host.hidden = !use_script_edit;
             ui.source_hint.textContent = '完整 HTML 文档；脚本不会在预览中执行';
         }
         else
         {
             ui.external_frame.hidden = true;
-            ui.note_body.hidden = is_source;
+            ui.scripted_host.hidden = true;
+            ui.note_body.hidden = is_source || is_browse;
             ui.source_hint.textContent = '仅正文片段；脚本与样式标签会被移除';
         }
 
@@ -1616,15 +2058,19 @@
             button.setAttribute('aria-selected', active ? 'true' : 'false');
         }
 
-        if (is_external && !is_source)
+        if (is_browse)
         {
-            window.requestAnimationFrame(resize_external_frame);
+            schedule_browse_bounds();
+        }
+        else if (use_script_edit)
+        {
+            schedule_scripted_bounds();
         }
     }
 
     async function set_mode(mode)
     {
-        if (mode !== 'edit' && mode !== 'source')
+        if (mode !== 'browse' && mode !== 'edit' && mode !== 'source')
         {
             return;
         }
@@ -1633,15 +2079,71 @@
             return;
         }
 
+        const was_browse = state.mode === 'browse';
+        const was_script_edit = is_script_edit_active();
+
+        if (mode === 'browse')
+        {
+            try
+            {
+                await flush_save();
+            }
+            catch (err)
+            {
+                return;
+            }
+            if (was_script_edit)
+            {
+                api.script_edit_disable().catch(() => {});
+            }
+            if (state.current.kind === 'html')
+            {
+                await reload_current_note();
+            }
+            state.mode = 'browse';
+            state.mode_by_kind[state.current.kind] = 'browse';
+            apply_mode();
+            update_word_count();
+            open_browse_current();
+            return;
+        }
+
+        if (was_browse)
+        {
+            hide_browse_view();
+        }
+
         if (state.current.kind === 'html')
         {
             if (mode === 'source')
             {
                 clear_image_selection();
-                ui.source_textarea.value = serialize_external_document();
+                if (was_script_edit)
+                {
+                    try
+                    {
+                        const serialized = await api.script_edit_serialize();
+                        ui.source_textarea.value = serialized.html || '';
+                    }
+                    catch (err)
+                    {
+                        ui.source_textarea.value = state.current.html || '';
+                    }
+                    api.script_edit_disable().catch(() => {});
+                }
+                else if (was_browse)
+                {
+                    const note = await reload_current_note();
+                    ui.source_textarea.value = note && typeof note.html === 'string' ? note.html : (state.current.html || '');
+                }
+                else
+                {
+                    ui.source_textarea.value = serialize_external_document();
+                }
                 reset_source_scroll();
                 update_preview();
                 state.mode = 'source';
+                state.mode_by_kind.html = 'source';
                 apply_mode();
                 update_word_count();
                 ui.source_textarea.focus();
@@ -1649,13 +2151,45 @@
                 return;
             }
 
-            const loaded = await load_external_document(ui.source_textarea.value);
+            if (state.script_edit)
+            {
+                try
+                {
+                    await flush_save();
+                }
+                catch (err)
+                {
+                    return;
+                }
+                await reload_current_note();
+                state.mode = 'edit';
+                state.mode_by_kind.html = 'edit';
+                apply_mode();
+                update_word_count();
+                open_script_edit_view();
+                return;
+            }
+
+            let html = ui.source_textarea.value;
+            if (was_browse)
+            {
+                const note = await reload_current_note();
+                html = note && typeof note.html === 'string' ? note.html : html;
+            }
+            const loaded = await load_external_document(html);
             if (!loaded)
             {
-                show_toast('HTML 渲染失败，仍保留源码模式');
+                show_toast('HTML 渲染失败，仍保留浏览模式');
+                if (was_browse)
+                {
+                    state.mode = 'browse';
+                    apply_mode();
+                    open_browse_current();
+                }
                 return;
             }
             state.mode = 'edit';
+            state.mode_by_kind.html = 'edit';
             apply_mode();
             update_word_count();
             return;
@@ -1678,6 +2212,7 @@
         }
 
         state.mode = mode;
+        state.mode_by_kind.app = mode;
         apply_mode();
         update_word_count();
 
@@ -1753,7 +2288,7 @@
 
         if (!has_explicit_base(document_text))
         {
-            const effective_base = find_remote_base(document_text) || base_url || '';
+            const effective_base = base_url || '';
             if (effective_base)
             {
                 injections.push(`<base id="${EXTERNAL_BASE_ID}" href="${escape_attr(effective_base)}">`);
@@ -1782,71 +2317,6 @@
         return /<base\b[^>]*\bhref\s*=/i.test(document_text);
     }
 
-    function find_remote_base(document_text)
-    {
-        const link_tags = document_text.match(/<link\b[^>]*>/gi) || [];
-        for (const tag of link_tags)
-        {
-            if (!/\brel\s*=\s*["']?canonical["']?/i.test(tag))
-            {
-                continue;
-            }
-            const href_match = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i);
-            const remote_url = to_http_url(href_match ? decode_html_attr(href_match[1]) : '');
-            if (remote_url)
-            {
-                return remote_url;
-            }
-        }
-
-        const meta_tags = document_text.match(/<meta\b[^>]*>/gi) || [];
-        for (const tag of meta_tags)
-        {
-            if (!/\b(property|name)\s*=\s*["']?og:url["']?/i.test(tag))
-            {
-                continue;
-            }
-            const content_match = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i);
-            const remote_url = to_http_url(content_match ? decode_html_attr(content_match[1]) : '');
-            if (remote_url)
-            {
-                return remote_url;
-            }
-        }
-        return '';
-    }
-
-    function to_http_url(value)
-    {
-        if (!value)
-        {
-            return '';
-        }
-        try
-        {
-            const parsed = new URL(value);
-            if (parsed.protocol === 'http:' || parsed.protocol === 'https:')
-            {
-                return parsed.href;
-            }
-        }
-        catch (err)
-        {
-            /* 非绝对 URL 时忽略 */
-        }
-        return '';
-    }
-
-    function decode_html_attr(value)
-    {
-        return String(value)
-            .replace(/&amp;/gi, '&')
-            .replace(/&quot;/gi, '"')
-            .replace(/&#39;/gi, "'")
-            .replace(/&lt;/gi, '<')
-            .replace(/&gt;/gi, '>');
-    }
-
     function load_external_document(html)
     {
         return new Promise((resolve) =>
@@ -1860,13 +2330,9 @@
             const token = ++state.external_token;
             state.external_ready = false;
             state.external_range = null;
-            if (state.external_observer)
-            {
-                state.external_observer.disconnect();
-                state.external_observer = null;
-            }
 
             const frame = ui.external_frame;
+            frame.style.height = '';
             let settled = false;
             let timer = 0;
 
@@ -1902,20 +2368,6 @@
                     state.external_ready = true;
                     clear_toolbar_state();
                     refresh_external_empty();
-                    resize_external_frame();
-                    try
-                    {
-                        state.external_observer = new ResizeObserver(() =>
-                        {
-                            resize_external_frame();
-                        });
-                        state.external_observer.observe(doc.body);
-                        state.external_observer.observe(doc.documentElement);
-                    }
-                    catch (err)
-                    {
-                        state.external_observer = null;
-                    }
                     finish(true);
                 }
                 catch (err)
@@ -1972,30 +2424,6 @@
         return '<!DOCTYPE html>\n' + clone.outerHTML;
     }
 
-    function resize_external_frame()
-    {
-        if (!state.current || state.current.kind !== 'html' || !state.external_ready)
-        {
-            return;
-        }
-        if (ui.external_frame.hidden)
-        {
-            return;
-        }
-        const doc = get_external_doc();
-        if (!doc || !doc.body || !doc.documentElement)
-        {
-            return;
-        }
-        const minimum = Math.max(480, window.innerHeight - 250);
-        const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight, minimum);
-        const next_height = `${height}px`;
-        if (ui.external_frame.style.height !== next_height)
-        {
-            ui.external_frame.style.height = next_height;
-        }
-    }
-
     function refresh_external_empty()
     {
         const doc = get_external_doc();
@@ -2017,7 +2445,6 @@
         refresh_external_empty();
         update_word_count();
         schedule_save();
-        resize_external_frame();
     }
 
     function handle_external_selection_change()
@@ -2106,6 +2533,10 @@
             {
                 return ui.source_textarea.value;
             }
+            if (state.mode === 'edit' && state.script_edit)
+            {
+                return state.current.html || '';
+            }
             return serialize_external_document();
         }
 
@@ -2137,21 +2568,39 @@
         const note_id = state.current.id;
         const note_kind = state.current.kind || 'app';
         const title = normalized_title();
-        const content = current_content();
+        const use_script_edit = note_kind === 'html' && state.mode === 'edit' && state.script_edit;
         const payload = { id: note_id, title: title, kind: note_kind };
-        if (note_kind === 'html')
-        {
-            payload.html = content;
-        }
-        else
-        {
-            payload.content = content;
-        }
         state.dirty = false;
         set_save_status('正在保存…', 'saving');
 
-        const operation = state.pending_save.then(() =>
+        const operation = state.pending_save.then(async () =>
         {
+            let content = '';
+            if (use_script_edit)
+            {
+                const serialized = await api.script_edit_serialize();
+                content = serialized.html || '';
+                if (typeof serialized.text === 'string')
+                {
+                    state.script_count = serialized.text.replace(/\s+/g, '').length;
+                }
+                if (!content)
+                {
+                    throw new Error('编辑内容尚未就绪，请稍后重试');
+                }
+            }
+            else
+            {
+                content = current_content();
+            }
+            if (note_kind === 'html')
+            {
+                payload.html = content;
+            }
+            else
+            {
+                payload.content = content;
+            }
             return api.save_note(payload);
         });
 
@@ -2159,11 +2608,20 @@
         {
             if (state.current && state.current.id === meta.id)
             {
+                if (note_kind === 'html')
+                {
+                    state.current.html = payload.html;
+                }
+                else
+                {
+                    state.current.content = payload.content;
+                }
                 if (normalized_title() === meta.title)
                 {
                     state.current.title = meta.title;
                     update_item_title(meta.id, meta.title);
                     document.title = `${meta.title} — HTMLNotes`;
+                    ui.browse_title.textContent = meta.title;
                 }
                 state.current.updated = meta.updated;
                 if (note_kind === 'html' && state.mode === 'edit')
@@ -2243,11 +2701,25 @@
         }
 
         let text = '';
-        if (state.current.kind === 'html')
+        if (state.mode === 'browse')
+        {
+            const source = state.current.kind === 'html' ? state.current.html : state.current.content;
+            text = html_to_text(source || '');
+        }
+        else if (state.current.kind === 'html')
         {
             if (state.mode === 'source')
             {
                 text = html_to_text(ui.source_textarea.value);
+            }
+            else if (state.mode === 'edit' && state.script_edit)
+            {
+                if (typeof state.script_count === 'number')
+                {
+                    ui.word_count.textContent = `${state.script_count} 字`;
+                    return;
+                }
+                text = html_to_text(state.current.html || '');
             }
             else
             {
@@ -2299,6 +2771,11 @@
 
         if (state.current.kind === 'html')
         {
+            if (state.script_edit)
+            {
+                api.script_edit_command(command, value).catch(() => {});
+                return;
+            }
             const doc = get_external_doc();
             if (!doc || !doc.body)
             {
@@ -2391,6 +2868,11 @@
     {
         if (state.current && state.current.kind === 'html')
         {
+            if (state.script_edit)
+            {
+                apply_script_toolbar_state(state.script_selection);
+                return;
+            }
             update_external_toolbar_state();
             return;
         }
@@ -2566,6 +3048,11 @@
 
             if (state.current && state.current.kind === 'html')
             {
+                if (state.script_edit)
+                {
+                    api.script_edit_insert_image(data_url).catch(() => {});
+                    return;
+                }
                 const doc = get_external_doc();
                 if (!doc || !doc.body)
                 {
@@ -2984,6 +3471,36 @@
 
         if (state.current.kind === 'html')
         {
+            if (state.script_edit)
+            {
+                const result = await open_modal({
+                    title: '添加链接',
+                    description: '输入网址，链接会应用到选中的文字；未选中文字时会直接插入链接。',
+                    input_value: 'https://',
+                    placeholder: 'https://example.com',
+                    confirm_text: '完成',
+                });
+                if (!result.confirmed)
+                {
+                    return;
+                }
+                const url = normalize_url(result.value);
+                if (!url)
+                {
+                    show_toast('请输入有效的网址');
+                    return;
+                }
+                const collapsed = !state.script_selection || state.script_selection.collapsed !== false;
+                if (collapsed)
+                {
+                    await api.script_edit_command('insertHTML', `<a href="${escape_attr(url)}">${escape_html(url)}</a>`);
+                }
+                else
+                {
+                    await api.script_edit_command('createLink', url);
+                }
+                return;
+            }
             const doc = get_external_doc();
             if (!doc || !doc.body)
             {
@@ -3134,8 +3651,18 @@
 
     function focus_current_editor()
     {
+        if (state.mode === 'browse')
+        {
+            api.browse_focus().catch(() => {});
+            return;
+        }
         if (state.current && state.current.kind === 'html')
         {
+            if (state.script_edit)
+            {
+                api.script_edit_focus().catch(() => {});
+                return;
+            }
             ui.external_frame.focus();
             const doc = get_external_doc();
             if (doc && doc.body)
@@ -3222,6 +3749,14 @@
         ui.modal_input.value = has_input ? opts.input_value : '';
         ui.modal_input.placeholder = opts.placeholder || '';
         ui.modal_overlay.hidden = false;
+        if (state.mode === 'browse')
+        {
+            hide_browse_view();
+        }
+        else if (is_script_edit_active())
+        {
+            api.browse_hide().catch(() => {});
+        }
 
         return new Promise((resolve) =>
         {
@@ -3251,6 +3786,14 @@
         const value = ui.modal_input.value;
         state.modal_resolver = null;
         ui.modal_overlay.hidden = true;
+        if (state.mode === 'browse')
+        {
+            show_browse_view();
+        }
+        else if (is_script_edit_active())
+        {
+            show_scripted_view();
+        }
         if (resolver)
         {
             resolver({ confirmed: confirmed, value: value });

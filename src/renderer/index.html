@@ -106,13 +106,16 @@
             <section class="note-view" id="note-view" hidden>
                 <div class="topbar">
                     <div class="topbar-meta">
+                        <span id="browse-title" class="browse-title" hidden></span>
                         <span id="save-status" class="save-status" data-state="saved">已保存</span>
                         <span class="meta-dot">·</span>
                         <span id="word-count" class="word-count">0 字</span>
                     </div>
                     <div class="topbar-actions">
+                        <button class="script-toggle" id="script-edit-btn" type="button" aria-pressed="false" hidden title="编辑外部网页时启用页面脚本，布局与浏览模式一致">脚本渲染</button>
                         <div class="mode-switch" id="mode-switch" role="tablist" aria-label="编辑模式">
-                            <button class="mode-btn is-active" data-mode="edit" role="tab" aria-selected="true">编辑</button>
+                            <button class="mode-btn is-active" data-mode="browse" role="tab" aria-selected="true">浏览</button>
+                            <button class="mode-btn" data-mode="edit" role="tab" aria-selected="false">编辑</button>
                             <button class="mode-btn" data-mode="source" role="tab" aria-selected="false">源码</button>
                         </div>
                         <button class="icon-btn" id="reveal-btn" title="在文件夹中显示">
@@ -129,6 +132,8 @@
                         </button>
                     </div>
                 </div>
+
+                <div class="browse-host" id="browse-host" hidden></div>
 
                 <div class="editor-scroll" id="editor-scroll">
                     <div class="editor-page" id="editor-page">
@@ -227,6 +232,8 @@
                         <div class="note-body note-content" id="note-body" contenteditable="true" spellcheck="false" data-placeholder="输入内容，或粘贴、拖入图片…"></div>
 
                         <iframe id="external-frame" class="external-frame" sandbox="allow-same-origin" title="HTML 笔记内容" hidden></iframe>
+
+                        <div class="scripted-host" id="scripted-host" hidden></div>
 
                         <div class="source-view" id="source-view" hidden>
                             <div class="source-pane">
