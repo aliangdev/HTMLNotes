@@ -51,6 +51,45 @@ contextBridge.exposeInMainWorld('htmlnotes', {
             handler(payload);
         });
     },
+    drawio_status: () => ipcRenderer.invoke('drawio:status'),
+    drawio_choose: () => ipcRenderer.invoke('drawio:choose'),
+    drawio_pick: () => ipcRenderer.invoke('drawio:pick'),
+    drawio_generate: (payload) => ipcRenderer.invoke('drawio:generate', payload),
+    drawio_extract: (payload) => ipcRenderer.invoke('drawio:extract', payload),
+    drawio_open: (payload) => ipcRenderer.invoke('drawio:open', payload),
+    drawio_apply: (payload) => ipcRenderer.invoke('drawio:apply', payload),
+    drawio_export_source: (payload) => ipcRenderer.invoke('drawio:export-source', payload),
+    script_edit_apply_drawio: (payload) => ipcRenderer.invoke('script-edit:apply-drawio', payload),
+    on_drawio_updated: (handler) =>
+    {
+        ipcRenderer.on('drawio:updated', (event, payload) =>
+        {
+            handler(payload);
+        });
+    },
+    on_drawio_error: (handler) =>
+    {
+        ipcRenderer.on('drawio:error', (event, payload) =>
+        {
+            handler(payload);
+        });
+    },
+    toc_set: (payload) => ipcRenderer.invoke('toc:set', payload),
+    on_toc_status: (handler) =>
+    {
+        ipcRenderer.on('toc:status', (event, payload) =>
+        {
+            handler(payload);
+        });
+    },
+    on_script_drawio_panel: (handler) =>
+    {
+        ipcRenderer.on('script-edit:drawio-panel', (event, payload) =>
+        {
+            handler(payload);
+        });
+    },
+    get_version: () => ipcRenderer.invoke('app:version'),
     open_external: (url) => ipcRenderer.invoke('app:open-external', url),
     confirm_close: () => ipcRenderer.send('app:confirm-close'),
     on_before_close: (handler) =>

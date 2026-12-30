@@ -10,6 +10,8 @@
 - **外部 HTML 渲染**：浏览模式使用真实文件地址加载，页面以自身的相对路径解析 CSS、图片和脚本，不使用 canonical/og:url 改写页面基准地址。
 - **文件管理**：新建、导入文件/文件夹、删除到系统回收站、从列表移除与一键恢复。导入单文件时会自动复制同名的 `_files`/`.files` 资源目录，保留“网页另存为”的样式、图片与脚本。
 - **图片支持**：工具栏插入、剪贴板粘贴、拖拽入正文，支持对齐与删除。
+- **draw.io 图纸**：工具栏「插入图纸」把 `.drawio` 渲染为内嵌 SVG（Base64，HTML 仍是单文件）；也支持直接粘贴/嵌入的 draw.io SVG（自动识别内嵌图纸数据）。单击图纸用 draw.io 编辑，`Shift + 单击` 打开应用内图纸源码面板；保存后自动回写并刷新。
+- **可折叠界面**：顶栏按钮可以隐藏/显示左侧笔记栏；打开带目录的外部网页时，顶栏会出现「目录」按钮，可一键隐藏/显示网页自身的目录栏。
 - **自动保存**：停止输入后自动保存，`Ctrl + S` 立即保存。
 - **笔记索引**：自动生成 `notes-index.json`，方便其他工具或 Agent 按文件名、标题定位 HTML 文件。
 - **本地优先**：所有笔记保存在本地，不上传云端。
@@ -25,12 +27,12 @@
 
 ## 下载
 
-当前版本：**V1.0.1**（Windows x64）
+当前版本：**V1.0.2**（Windows x64）
 
 | 版本 | 下载 |
 | --- | --- |
-| 免安装便携版 | [HTMLNotes-1.0.1-portable.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.1/HTMLNotes-1.0.1-portable.exe) |
-| Windows 安装包 | [HTMLNotes-Setup-1.0.1.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.1/HTMLNotes-Setup-1.0.1.exe) |
+| 免安装便携版 | [HTMLNotes-1.0.2-portable.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.2/HTMLNotes-1.0.2-portable.exe) |
+| Windows 安装包 | [HTMLNotes-Setup-1.0.2.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.2/HTMLNotes-Setup-1.0.2.exe) |
 
 - [查看全部 Release](https://github.com/aliangdev/HTMLNotes/releases)
 - 应用未做代码签名，Windows SmartScreen 可能提示“未知发布者”，选择“仍要运行”即可。
@@ -41,9 +43,13 @@
 2. 首次启动默认使用 `文档\HTMLNotes` 作为笔记库。
 3. 左侧可新建/导入文件与文件夹；点击左下角文件夹按钮可切换笔记库。
 4. 打开外部 HTML 时默认进入「浏览」模式，加载方式与 Edge 打开本地文件一致；点「编辑」可可视化修改，需要页面脚本参与渲染时打开「脚本渲染」开关，点「源码」可编辑完整 HTML。
-5. 点击侧边栏底部版权信息，可查看版权、开源许可与联系方式。
+5. 在编辑模式点工具栏「插入图纸」选择 `.drawio` 文件；图纸会以 SVG Base64 内嵌到 HTML 中，不产生旁车文件。读取时可直接用 Edge 打开；修改时单击图纸即可调用本机 draw.io（直接嵌入的 draw.io SVG 也支持），保存后应用会自动更新 HTML 中的预览。`Shift + 单击` 可打开图纸源码面板，直接修改 XML 或导出 `.drawio`。
+6. 顶栏按钮可隐藏/显示左侧笔记栏；打开带目录的外部网页时，可用「目录」按钮隐藏/显示网页目录，获得更宽的阅读区域。
+7. 点击侧边栏底部版权信息，可查看软件版本、版权、开源许可与联系方式；侧边栏底部同时显示当前版本号。
 
 打包版本的 `notes-index.json` 位于 `%APPDATA%\HTMLNotes\`；开发模式下生成在项目根目录。
+
+插入图纸需要本机安装 draw.io 桌面版；应用会自动探测，未找到时会提示选择 `draw.io.exe`。图纸以 SVG Base64 内嵌在 HTML 中，原始 `.drawio` 不会自动同步；可在图纸源码面板中导出当前版本。
 
 ## 开发与构建
 

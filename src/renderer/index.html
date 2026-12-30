@@ -82,6 +82,7 @@
                 </button>
                 <button class="sidebar-copyright" id="copyright-btn" title="版权与开源许可">
                     <span>© 2026 aliangdev</span>
+                    <span id="app-version"></span>
                     <span>微信公众号「启源领视」· MIT</span>
                     <span>aliangdev@163.com</span>
                 </button>
@@ -112,6 +113,19 @@
                         <span id="word-count" class="word-count">0 字</span>
                     </div>
                     <div class="topbar-actions">
+                        <button class="icon-btn" id="sidebar-toggle-btn" type="button" aria-pressed="false" title="隐藏侧边栏">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                                <path d="M9 4v16"></path>
+                            </svg>
+                        </button>
+                        <button class="icon-btn" id="toc-toggle-btn" type="button" aria-pressed="false" title="隐藏页面目录" hidden>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 6h16"></path>
+                                <path d="M4 12h10"></path>
+                                <path d="M4 18h13"></path>
+                            </svg>
+                        </button>
                         <button class="script-toggle" id="script-edit-btn" type="button" aria-pressed="false" hidden title="编辑外部网页时启用页面脚本，布局与浏览模式一致">脚本渲染</button>
                         <div class="mode-switch" id="mode-switch" role="tablist" aria-label="编辑模式">
                             <button class="mode-btn is-active" data-mode="browse" role="tab" aria-selected="true">浏览</button>
@@ -227,6 +241,14 @@
                                     <path d="M4 17l5-5 4 4 2.5-2.5L20 18"></path>
                                 </svg>
                             </button>
+
+                            <button class="tool-btn" id="drawio-btn" title="插入 draw.io 图纸">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="4" width="7" height="5" rx="1"></rect>
+                                    <rect x="14" y="15" width="7" height="5" rx="1"></rect>
+                                    <path d="M10 6.5h4a3 3 0 0 1 3 3v5.5"></path>
+                                </svg>
+                            </button>
                         </div>
 
                         <div class="note-body note-content" id="note-body" contenteditable="true" spellcheck="false" data-placeholder="输入内容，或粘贴、拖入图片…"></div>
@@ -255,6 +277,13 @@
             </section>
         </main>
     </div>
+
+    <button class="sidebar-restore" id="sidebar-restore-btn" type="button" title="显示侧边栏" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <path d="M9 4v16"></path>
+        </svg>
+    </button>
 
     <input type="file" id="image-input" accept="image/*" multiple hidden>
 
@@ -309,6 +338,27 @@
             </svg>
             <span id="context-delete-label">删除文件</span>
         </button>
+    </div>
+
+    <div class="drawio-panel" id="drawio-panel" hidden>
+        <div class="drawio-panel-card" role="dialog" aria-modal="true" aria-labelledby="drawio-panel-title">
+            <div class="drawio-panel-head">
+                <span class="drawio-panel-title" id="drawio-panel-title">图纸</span>
+                <span class="drawio-panel-status" id="drawio-panel-status"></span>
+                <button class="drawio-panel-close" id="drawio-panel-close" title="关闭">×</button>
+            </div>
+            <div class="drawio-panel-body">
+                <div class="drawio-panel-preview">
+                    <img id="drawio-panel-preview" alt="图纸预览">
+                </div>
+                <textarea id="drawio-panel-xml" spellcheck="false" placeholder="draw.io XML"></textarea>
+            </div>
+            <div class="drawio-panel-actions">
+                <button class="primary-btn" id="drawio-open-btn">在 draw.io 中编辑</button>
+                <button class="ghost-btn" id="drawio-apply-btn">应用修改</button>
+                <button class="ghost-btn" id="drawio-export-btn">导出 .drawio</button>
+            </div>
+        </div>
     </div>
 
     <div class="modal-overlay" id="modal-overlay" hidden>

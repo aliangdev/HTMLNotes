@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const vault = require('./vault');
 const notes_index = require('./notes_index');
+const drawio = require('./drawio');
 
 const DEFAULT_TITLE = '无标题';
 
@@ -22,22 +23,31 @@ let browse_note_id = '';
 let script_edit_active = false;
 let script_request_id = 0;
 const script_requests = new Map();
+let drawio_executable = '';
+const drawio_watches = new Map();
 
 const WELCOME_CONTENT = [
     '<p>这是一款本地 HTML 笔记工具：每一篇笔记都是一个独立的 <code>.html</code> 文件，双击即可用浏览器打开。</p>',
-    '<h2>浏览模式</h2>',
-    '<p>外部网页默认以「浏览」模式打开：页面在独立的浏览器视图中以本地文件地址加载，脚本正常执行，页面上下文与本机 Edge 打开同一个 HTML 文件一致。浏览模式只读，不会修改文件。</p>',
-    '<h2>直接编辑</h2>',
-    '<p>切到「编辑」即可所见即所得地修改正文。点选文字即可修改，选中文字后使用上方工具栏设置标题、加粗、列表、引用等格式。图片可以直接粘贴、拖入，也可以点击工具栏的图片按钮插入。编辑外部网页时脚本会被关闭，显示可能与浏览模式略有差异，保存后切回浏览即可看到最终效果。</p>',
-    '<h2>源码模式</h2>',
-    '<p>点击右上角的「源码」，可以在 HTML 源码与实时预览之间切换。保存时会保留你写的 HTML 结构。</p>',
+    '<h2>浏览、编辑与源码</h2>',
+    '<p>外部网页默认以「浏览」模式打开：页面在独立的浏览器视图中以本地文件地址加载，脚本正常执行，与 Edge 打开同一个 HTML 文件一致。点「编辑」可以所见即所得地修改；如果页面依赖脚本才有正确布局，打开顶栏的「脚本渲染」开关，编辑视图会启用页面脚本并与浏览模式保持一致。</p>',
+    '<p>「源码」模式可以直接编辑完整 HTML，右侧提供实时预览。</p>',
+    '<h2>draw.io 图纸</h2>',
+    '<p>编辑模式下点工具栏的「插入图纸」，选择 <code>.drawio</code> 文件。图纸会以 SVG 内嵌到 HTML 中，不产生额外文件，HTML 仍是单文件，可直接分享或用浏览器打开。</p>',
+    '<ul>',
+    '<li>浏览模式或编辑模式下单击图纸，会用本机 draw.io 打开源图。</li>',
+    '<li><code>Shift + 单击</code> 打开「图纸源码」面板，可直接修改 XML、应用修改或导出 <code>.drawio</code>。</li>',
+    '<li>在 draw.io 中保存后，笔记里的预览会自动刷新并保存。</li>',
+    '</ul>',
+    '<h2>侧边栏与页面目录</h2>',
+    '<p>顶栏左侧的按钮可以隐藏/显示笔记侧边栏。打开带目录的外部网页时，顶栏会出现「目录」按钮，用来隐藏/显示网页自身的目录栏，获得更宽的阅读区域。</p>',
     '<h2>文件夹与导入</h2>',
-    '<p>左侧可以新建文件夹、新建 HTML 文件，也可以导入外部的 HTML 文件或整个文件夹。导入的完整 HTML 文档会按浏览器方式渲染。</p>',
+    '<p>左侧可以新建文件夹、新建 HTML 文件，也可以导入外部的 HTML 文件或整个文件夹。导入「网页另存为」的 HTML 时，会自动复制同名的 <code>_files</code>/<code>.files</code> 资源目录。</p>',
     '<h2>小技巧</h2>',
     '<ul>',
     '<li><code>Ctrl + N</code> 新建文件，<code>Ctrl + S</code> 立即保存，停止输入后会自动保存。</li>',
     '<li>点击图片可以设置对齐方式或删除；选中图片后按 <code>Delete</code> 也能删除。</li>',
     '<li>左侧底部的文件夹按钮可以切换笔记库，笔记库就是一个普通文件夹。</li>',
+    '<li>插入 draw.io 图纸需要本机安装 draw.io 桌面版；应用会自动探测，也可以在提示时手动选择 <code>draw.io.exe</code>。</li>',
     '</ul>',
     '<blockquote><p>所有数据都保存在本地，不会上传到任何服务器。</p></blockquote>',
     '<hr>',
@@ -636,6 +646,323 @@ async function import_folder_from_dialog(folder_rel)
     return vault.import_folder(vault_path, folder_rel, result.filePaths[0]);
 }
 
+function drawio_work_dir()
+{
+    return path.join(app.getPath('userData'), 'drawio-work');
+}
+
+async function ensure_drawio_executable(force)
+{
+    if (!force && drawio_executable)
+    {
+        return drawio_executable;
+    }
+    drawio_executable = await drawio.detect(config.drawioPath || '');
+    return drawio_executable;
+}
+
+async function require_drawio_executable()
+{
+    const executable = await ensure_drawio_executable();
+    if (executable)
+    {
+        return executable;
+    }
+    const error = new Error('未找到 draw.io，请先选择 draw.io.exe');
+    error.code = 'DRAWIO_NOT_FOUND';
+    throw error;
+}
+
+function drawio_export_options(page, embed_fonts)
+{
+    return {
+        embed_fonts: typeof embed_fonts === 'boolean' ? embed_fonts : !!config.drawioEmbedFonts,
+        page: Number(page) || 1,
+    };
+}
+
+async function drawio_generate_file(source_path, page, embed_fonts)
+{
+    const executable = await require_drawio_executable();
+    const output = await drawio.write_temp_svg(drawio_work_dir());
+    try
+    {
+        await drawio.export_svg(executable, source_path, output, drawio_export_options(page, embed_fonts));
+        const svg = await fs.readFile(output, 'utf8');
+        return {
+            dataUrl: drawio.svg_to_data_url(svg),
+            pages: await drawio.read_pages(source_path),
+        };
+    }
+    finally
+    {
+        await fs.rm(output, { force: true }).catch(() => {});
+    }
+}
+
+async function drawio_generate_xml(xml, page)
+{
+    const source = await drawio.write_temp_drawio(drawio_work_dir(), xml);
+    try
+    {
+        const generated = await drawio_generate_file(source, page);
+        generated.pages = drawio.parse_pages(xml);
+        return generated;
+    }
+    finally
+    {
+        await fs.rm(source, { force: true }).catch(() => {});
+    }
+}
+
+function drawio_payload_xml(payload)
+{
+    const data = payload || {};
+    if (typeof data.xml === 'string' && data.xml.trim())
+    {
+        return data.xml;
+    }
+    if (typeof data.dataUrl === 'string' && data.dataUrl)
+    {
+        return drawio.extract_mxfile(drawio.data_url_to_svg(data.dataUrl));
+    }
+    throw new Error('没有可用的图纸数据');
+}
+
+function send_drawio_updated(payload)
+{
+    if (main_window && !main_window.isDestroyed())
+    {
+        main_window.webContents.send('drawio:updated', payload);
+    }
+    if (browse_view)
+    {
+        browse_view.webContents.send('drawio:updated', payload);
+    }
+}
+
+function send_drawio_error(message)
+{
+    if (main_window && !main_window.isDestroyed())
+    {
+        main_window.webContents.send('drawio:error', { message: String(message || '') });
+    }
+}
+
+async function replace_drawio_image(file_path, old_src, id, name, data_url)
+{
+    if (!old_src)
+    {
+        return false;
+    }
+    let raw = '';
+    try
+    {
+        raw = await fs.readFile(file_path, 'utf8');
+    }
+    catch (err)
+    {
+        return false;
+    }
+    const src_index = raw.indexOf(old_src);
+    if (src_index < 0)
+    {
+        return false;
+    }
+    const img_index = raw.lastIndexOf('<img', src_index);
+    if (img_index < 0 || src_index - img_index > 2000)
+    {
+        return false;
+    }
+    const tag_end = raw.indexOf('>', img_index);
+    if (tag_end < 0)
+    {
+        return false;
+    }
+    const tag = raw.slice(img_index, tag_end);
+    let next = raw.slice(0, src_index) + data_url + raw.slice(src_index + old_src.length);
+    if (tag.indexOf('data-drawio-id=') < 0)
+    {
+        const safe_name = String(name || '图纸').replace(/"/g, '&quot;');
+        next = next.slice(0, img_index + 4) + ' data-drawio-id="' + id + '" data-drawio-name="' + safe_name + '"' + next.slice(img_index + 4);
+    }
+    await fs.writeFile(file_path, next, 'utf8');
+    return true;
+}
+
+async function replace_drawio_src(file_path, id, data_url)
+{
+    let raw = '';
+    try
+    {
+        raw = await fs.readFile(file_path, 'utf8');
+    }
+    catch (err)
+    {
+        return false;
+    }
+    const marker = 'data-drawio-id="' + id + '"';
+    const start = raw.indexOf(marker);
+    if (start < 0)
+    {
+        return false;
+    }
+    const figure_end = raw.indexOf('</figure>', start);
+    const src_index = raw.indexOf('src="', start);
+    if (figure_end < 0 || src_index < 0 || src_index > figure_end)
+    {
+        return false;
+    }
+    const value_start = src_index + 5;
+    const value_end = raw.indexOf('"', value_start);
+    if (value_end < 0)
+    {
+        return false;
+    }
+    const next = raw.slice(0, value_start) + data_url + raw.slice(value_end);
+    await fs.writeFile(file_path, next, 'utf8');
+    return true;
+}
+
+function stop_drawio_watch(id)
+{
+    const entry = drawio_watches.get(id);
+    if (!entry)
+    {
+        return;
+    }
+    clearInterval(entry.timer);
+    drawio_watches.delete(id);
+}
+
+function stop_all_drawio_watches()
+{
+    for (const entry of drawio_watches.values())
+    {
+        clearInterval(entry.timer);
+    }
+    drawio_watches.clear();
+}
+
+function start_drawio_watch(id, file, persist, note_id, page, old_src, name, embed_fonts)
+{
+    stop_drawio_watch(id);
+    const entry = {
+        file: file,
+        persist: persist === 'browse' ? 'browse' : 'view',
+        note_id: String(note_id || ''),
+        page: Math.max(1, Number(page) || 1),
+        old_src: String(old_src || ''),
+        name: String(name || ''),
+        embed_fonts: typeof embed_fonts === 'boolean' ? embed_fonts : null,
+        timer: null,
+        last_mtime: 0,
+        last_size: -1,
+        stable: 0,
+        exported_mtime: 0,
+        busy: false,
+    };
+    drawio_watches.set(id, entry);
+
+    entry.timer = setInterval(async () =>
+    {
+        if (entry.busy)
+        {
+            return;
+        }
+        let stat = null;
+        try
+        {
+            stat = await fs.stat(file);
+        }
+        catch (err)
+        {
+            return;
+        }
+        if (stat.mtimeMs !== entry.last_mtime || stat.size !== entry.last_size)
+        {
+            entry.last_mtime = stat.mtimeMs;
+            entry.last_size = stat.size;
+            entry.stable = 0;
+            if (entry.exported_mtime === 0)
+            {
+                entry.exported_mtime = stat.mtimeMs;
+            }
+            return;
+        }
+        if (entry.stable < 1)
+        {
+            entry.stable += 1;
+            return;
+        }
+        if (entry.exported_mtime === entry.last_mtime || stat.size < 64)
+        {
+            return;
+        }
+        entry.exported_mtime = entry.last_mtime;
+        entry.busy = true;
+        try
+        {
+            const generated = await drawio_generate_file(file, entry.page, entry.embed_fonts);
+            send_drawio_updated({ id: id, dataUrl: generated.dataUrl });
+            if (entry.persist === 'browse' && entry.note_id)
+            {
+                const note_path = vault.resolve_note_path(vault_path, entry.note_id);
+                let replaced = await replace_drawio_src(note_path, id, generated.dataUrl);
+                if (!replaced && entry.old_src)
+                {
+                    replaced = await replace_drawio_image(note_path, entry.old_src, id, entry.name, generated.dataUrl);
+                    if (replaced)
+                    {
+                        entry.old_src = '';
+                    }
+                }
+            }
+        }
+        catch (err)
+        {
+            send_drawio_error('图纸更新失败：' + (err && err.message ? err.message : err));
+        }
+        finally
+        {
+            entry.busy = false;
+        }
+    }, 900);
+}
+
+async function open_drawio_editor(payload)
+{
+    const data = payload || {};
+    const id = String(data.id || '').trim();
+    if (!id)
+    {
+        throw new Error('图纸标识缺失');
+    }
+    const xml = drawio_payload_xml(data);
+    const file = await drawio.write_work_file(drawio_work_dir(), id, data.name || 'diagram', xml);
+    const executable = await require_drawio_executable();
+    const note_id = String(data.noteId || browse_note_id || '');
+    let embed_fonts = null;
+    if (data.dataUrl)
+    {
+        try
+        {
+            const svg = drawio.data_url_to_svg(data.dataUrl);
+            if (svg.indexOf('@font-face') >= 0 || svg.indexOf('data:font') >= 0)
+            {
+                embed_fonts = true;
+            }
+        }
+        catch (err)
+        {
+            embed_fonts = null;
+        }
+    }
+    drawio.open_editor(executable, file);
+    start_drawio_watch(id, file, data.persist, note_id, data.page, data.oldSrc, data.name, embed_fonts);
+    return { ok: true, file: file };
+}
+
 function register_ipc_handlers()
 {
     ipcMain.handle('vault:get', async () =>
@@ -785,6 +1112,206 @@ function register_ipc_handlers()
     ipcMain.handle('notes:note-css', async () =>
     {
         return vault.load_note_css();
+    });
+
+    ipcMain.handle('drawio:status', async () =>
+    {
+        const executable = await ensure_drawio_executable();
+        return { found: !!executable, path: executable };
+    });
+
+    ipcMain.handle('drawio:choose', async () =>
+    {
+        const result = await dialog.showOpenDialog(main_window, {
+            title: '选择 draw.io 程序',
+            defaultPath: process.env.ProgramFiles || app.getPath('documents'),
+            properties: ['openFile'],
+            filters: [{ name: 'draw.io', extensions: ['exe'] }],
+            buttonLabel: '使用',
+        });
+        if (result.canceled || result.filePaths.length === 0)
+        {
+            return null;
+        }
+        config.drawioPath = result.filePaths[0];
+        await write_config();
+        drawio_executable = result.filePaths[0];
+        return { path: drawio_executable };
+    });
+
+    ipcMain.handle('drawio:pick', async () =>
+    {
+        const result = await dialog.showOpenDialog(main_window, {
+            title: '选择 draw.io 图纸',
+            defaultPath: app.getPath('documents'),
+            properties: ['openFile'],
+            filters: [
+                { name: 'draw.io 图纸', extensions: ['drawio', 'dio', 'xml'] },
+            ],
+            buttonLabel: '插入',
+        });
+        if (result.canceled || result.filePaths.length === 0)
+        {
+            return null;
+        }
+        const source = result.filePaths[0];
+        return { path: source, name: path.basename(source, path.extname(source)) };
+    });
+
+    ipcMain.handle('drawio:generate', async (event, payload) =>
+    {
+        const data = payload || {};
+        try
+        {
+            if (typeof data.sourcePath === 'string' && data.sourcePath)
+            {
+                const generated = await drawio_generate_file(data.sourcePath, data.page);
+                return {
+                    ok: true,
+                    dataUrl: generated.dataUrl,
+                    pages: generated.pages,
+                    name: path.basename(data.sourcePath, path.extname(data.sourcePath)),
+                };
+            }
+            if (typeof data.xml === 'string' && data.xml.trim())
+            {
+                const generated = await drawio_generate_xml(data.xml, data.page);
+                return {
+                    ok: true,
+                    dataUrl: generated.dataUrl,
+                    pages: generated.pages,
+                    name: data.name || 'diagram',
+                };
+            }
+        }
+        catch (err)
+        {
+            if (err && err.code === 'DRAWIO_NOT_FOUND')
+            {
+                return { ok: false, reason: 'not-found' };
+            }
+            throw err;
+        }
+        throw new Error('缺少图纸来源');
+    });
+
+    ipcMain.handle('drawio:extract', async (event, payload) =>
+    {
+        return { xml: drawio_payload_xml(payload) };
+    });
+
+    ipcMain.handle('drawio:open', async (event, payload) =>
+    {
+        try
+        {
+            return await open_drawio_editor(payload);
+        }
+        catch (err)
+        {
+            if (err && err.code === 'DRAWIO_NOT_FOUND')
+            {
+                return { ok: false, reason: 'not-found' };
+            }
+            throw err;
+        }
+    });
+
+    ipcMain.handle('drawio:apply', async (event, payload) =>
+    {
+        const data = payload || {};
+        const xml = drawio_payload_xml(data);
+        const generated = await drawio_generate_xml(xml, data.page);
+        const id = String(data.id || '');
+        if (data.persist === 'browse' && id && browse_note_id)
+        {
+            const note_path = vault.resolve_note_path(vault_path, browse_note_id);
+            let replaced = await replace_drawio_src(note_path, id, generated.dataUrl);
+            if (!replaced && data.oldSrc)
+            {
+                replaced = await replace_drawio_image(note_path, data.oldSrc, id, data.name, generated.dataUrl);
+            }
+            send_drawio_updated({ id: id, dataUrl: generated.dataUrl });
+        }
+        return { ok: true, dataUrl: generated.dataUrl, pages: generated.pages };
+    });
+
+    ipcMain.handle('drawio:export-source', async (event, payload) =>
+    {
+        const data = payload || {};
+        const xml = drawio_payload_xml(data);
+        const result = await dialog.showSaveDialog(main_window, {
+            title: '导出 draw.io 文件',
+            defaultPath: path.join(app.getPath('documents'), drawio.safe_name(data.name || 'diagram') + '.drawio'),
+            filters: [{ name: 'draw.io 图纸', extensions: ['drawio'] }],
+            buttonLabel: '导出',
+        });
+        if (result.canceled || !result.filePath)
+        {
+            return null;
+        }
+        await fs.writeFile(result.filePath, xml, 'utf8');
+        return { path: result.filePath };
+    });
+
+    ipcMain.handle('script-edit:apply-drawio', async (event, payload) =>
+    {
+        if (!script_edit_active || !browse_view)
+        {
+            return { ok: false };
+        }
+        const data = payload || {};
+        browse_view.webContents.send('hn-edit:apply-drawio', {
+            id: String(data.id || ''),
+            dataUrl: String(data.dataUrl || ''),
+        });
+        return { ok: true };
+    });
+
+    ipcMain.handle('toc:set', async (event, payload) =>
+    {
+        const hidden = !!(payload && payload.hidden);
+        if (browse_view)
+        {
+            browse_view.webContents.send('hn-toc:set', { hidden: hidden });
+        }
+        return { ok: true };
+    });
+
+    ipcMain.on('hn-toc:status', (event, payload) =>
+    {
+        if (!browse_view || event.sender !== browse_view.webContents)
+        {
+            return;
+        }
+        if (main_window && !main_window.isDestroyed())
+        {
+            main_window.webContents.send('toc:status', payload || {});
+        }
+    });
+
+    ipcMain.on('hn-edit:drawio-open', async (event, payload) =>
+    {
+        try
+        {
+            await open_drawio_editor(payload);
+        }
+        catch (err)
+        {
+            if (err && err.code === 'DRAWIO_NOT_FOUND')
+            {
+                send_drawio_error('未找到 draw.io，请在编辑模式打开图纸面板并选择 draw.io.exe');
+                return;
+            }
+            send_drawio_error(err && err.message ? err.message : String(err));
+        }
+    });
+
+    ipcMain.on('hn-edit:drawio-panel', (event, payload) =>
+    {
+        if (main_window && !main_window.isDestroyed() && payload)
+        {
+            main_window.webContents.send('script-edit:drawio-panel', payload);
+        }
     });
 
     ipcMain.handle('browse:open', async (event, payload) =>
@@ -973,6 +1500,11 @@ function register_ipc_handlers()
         }
     });
 
+    ipcMain.handle('app:version', () =>
+    {
+        return app.getVersion();
+    });
+
     ipcMain.handle('app:open-external', async (event, url) =>
     {
         await open_external(url);
@@ -1068,6 +1600,7 @@ async function bootstrap()
 {
     Menu.setApplicationMenu(null);
     await init_vault();
+    await drawio.cleanup_work_dir(drawio_work_dir(), 7 * 24 * 60 * 60 * 1000).catch(() => {});
     register_ipc_handlers();
     create_window();
 }
@@ -1101,6 +1634,11 @@ else
             dialog.showErrorBox('HTMLNotes 启动失败', String(err && err.message ? err.message : err));
             app.quit();
         });
+
+    app.on('before-quit', () =>
+    {
+        stop_all_drawio_watches();
+    });
 
     app.on('activate', () =>
     {

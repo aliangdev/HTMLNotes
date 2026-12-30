@@ -104,6 +104,47 @@ select:focus-visible
     width: 100%;
 }
 
+body.sidebar-hidden .sidebar
+{
+    display: none;
+}
+
+.sidebar-restore
+{
+    position: fixed;
+    left: 12px;
+    top: 12px;
+    z-index: 55;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #ffffff;
+    color: var(--text-soft);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+.sidebar-restore:hover
+{
+    color: var(--text-strong);
+    border-color: #d8d6d2;
+}
+
+.sidebar-restore svg
+{
+    width: 18px;
+    height: 18px;
+}
+
+.icon-btn[aria-pressed="true"]
+{
+    background: var(--active);
+    color: var(--text-strong);
+}
+
 .sidebar
 {
     width: 248px;
@@ -1264,6 +1305,144 @@ select:focus-visible
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+}
+
+.drawio-panel
+{
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(15, 15, 15, 0.3);
+}
+
+.drawio-panel-card
+{
+    width: min(1080px, 100%);
+    height: min(760px, calc(100vh - 48px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid rgba(0, 0, 0, 0.04);
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
+}
+
+.drawio-panel-head
+{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+}
+
+.drawio-panel-title
+{
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-strong);
+}
+
+.drawio-panel-status
+{
+    font-size: 12px;
+    color: var(--text-soft);
+}
+
+.drawio-panel-close
+{
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.drawio-panel-close:hover
+{
+    background: #f3f2f0;
+    color: var(--text-strong);
+}
+
+.drawio-panel-body
+{
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 16px;
+    padding: 16px 18px;
+}
+
+.drawio-panel-preview
+{
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fafafa;
+}
+
+.drawio-panel-preview img
+{
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+#drawio-panel-xml
+{
+    flex: 1;
+    min-width: 0;
+    resize: none;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #ffffff;
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    outline: none;
+}
+
+#drawio-panel-xml:focus
+{
+    border-color: #b9b7b3;
+    box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
+}
+
+.drawio-panel-actions
+{
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 18px 16px;
+}
+
+@media (max-width: 820px)
+{
+    .drawio-panel-body
+    {
+        flex-direction: column;
+    }
 }
 
 .toast-stack

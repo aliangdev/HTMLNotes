@@ -36,6 +36,7 @@
         hidden_items_btn: document.getElementById('hidden-items-btn'),
         hidden_count: document.getElementById('hidden-count'),
         copyright_btn: document.getElementById('copyright-btn'),
+        app_version: document.getElementById('app-version'),
         empty_state: document.getElementById('empty-state'),
         empty_new_btn: document.getElementById('empty-new-btn'),
         note_view: document.getElementById('note-view'),
@@ -46,6 +47,9 @@
         browse_host: document.getElementById('browse-host'),
         scripted_host: document.getElementById('scripted-host'),
         script_edit_btn: document.getElementById('script-edit-btn'),
+        sidebar_toggle_btn: document.getElementById('sidebar-toggle-btn'),
+        sidebar_restore_btn: document.getElementById('sidebar-restore-btn'),
+        toc_toggle_btn: document.getElementById('toc-toggle-btn'),
         mode_switch: document.getElementById('mode-switch'),
         reveal_btn: document.getElementById('reveal-btn'),
         delete_note_btn: document.getElementById('delete-note-btn'),
@@ -56,6 +60,7 @@
         block_select: document.getElementById('block-select'),
         link_btn: document.getElementById('link-btn'),
         image_btn: document.getElementById('image-btn'),
+        drawio_btn: document.getElementById('drawio-btn'),
         note_body: document.getElementById('note-body'),
         external_frame: document.getElementById('external-frame'),
         source_view: document.getElementById('source-view'),
@@ -64,6 +69,15 @@
         preview_frame: document.getElementById('preview-frame'),
         image_input: document.getElementById('image-input'),
         image_toolbar: document.getElementById('image-toolbar'),
+        drawio_panel: document.getElementById('drawio-panel'),
+        drawio_panel_title: document.getElementById('drawio-panel-title'),
+        drawio_panel_status: document.getElementById('drawio-panel-status'),
+        drawio_panel_preview: document.getElementById('drawio-panel-preview'),
+        drawio_panel_xml: document.getElementById('drawio-panel-xml'),
+        drawio_panel_close: document.getElementById('drawio-panel-close'),
+        drawio_open_btn: document.getElementById('drawio-open-btn'),
+        drawio_apply_btn: document.getElementById('drawio-apply-btn'),
+        drawio_export_btn: document.getElementById('drawio-export-btn'),
         context_menu: document.getElementById('context-menu'),
         context_hide: document.getElementById('context-hide'),
         context_delete: document.getElementById('context-delete'),
@@ -95,8 +109,15 @@
         script_bounds_frame: 0,
         script_count: null,
         script_selection: null,
+        drawio_panel: null,
+        drawio_pending: false,
+        drawio_open_guard: null,
+        sidebar_hidden: read_sidebar_hidden(),
+        toc_available: false,
+        toc_hidden: read_toc_hidden(),
         browse_bounds_frame: 0,
         vault_path: '',
+        app_version: '',
         search: '',
         dirty: false,
         save_timer: 0,
@@ -130,6 +151,7 @@
 
         bind_events();
         bind_browse_events();
+        await load_app_version();
 
         try
         {
@@ -334,6 +356,47 @@
             });
         });
 
+        ui.drawio_btn.addEventListener('click', () =>
+        {
+            insert_drawio().catch((err) =>
+            {
+                show_toast('插入图纸失败：' + error_message(err));
+            });
+        });
+
+        ui.sidebar_toggle_btn.addEventListener('click', toggle_sidebar);
+        ui.sidebar_restore_btn.addEventListener('click', toggle_sidebar);
+        ui.toc_toggle_btn.addEventListener('click', toggle_toc);
+        apply_sidebar_state();
+
+        ui.drawio_panel_close.addEventListener('click', () =>
+        {
+            close_drawio_panel();
+        });
+        ui.drawio_panel.addEventListener('click', (event) =>
+        {
+            if (event.target === ui.drawio_panel)
+            {
+                close_drawio_panel();
+            }
+        });
+        ui.drawio_open_btn.addEventListener('click', () =>
+        {
+            open_drawio_from_panel().catch(() => {});
+        });
+        ui.drawio_apply_btn.addEventListener('click', () =>
+        {
+            apply_drawio_panel().catch(() => {});
+        });
+        ui.drawio_export_btn.addEventListener('click', () =>
+        {
+            export_drawio_source().catch(() => {});
+        });
+        ui.note_body.addEventListener('click', (event) =>
+        {
+            handle_drawio_click(event, 'view');
+        }, true);
+
         ui.source_textarea.addEventListener('input', () =>
         {
             schedule_save();
@@ -507,6 +570,51 @@
                 }
                 state.script_selection = payload || null;
                 apply_script_toolbar_state(state.script_selection);
+            });
+        }
+
+        if (typeof api.on_drawio_updated === 'function')
+        {
+            api.on_drawio_updated(handle_drawio_updated);
+        }
+
+        if (typeof api.on_drawio_error === 'function')
+        {
+            api.on_drawio_error((payload) =>
+            {
+                show_toast(payload && payload.message ? payload.message : '图纸操作失败');
+            });
+        }
+
+        if (typeof api.on_toc_status === 'function')
+        {
+            api.on_toc_status((payload) =>
+            {
+                if (!state.current || state.current.kind !== 'html')
+                {
+                    return;
+                }
+                if (state.mode !== 'browse' && !is_script_edit_active())
+                {
+                    return;
+                }
+                state.toc_available = !!(payload && payload.found);
+                if (state.toc_available && state.toc_hidden)
+                {
+                    api.toc_set({ hidden: true }).catch(() => {});
+                }
+                update_toc_button();
+            });
+        }
+
+        if (typeof api.on_script_drawio_panel === 'function')
+        {
+            api.on_script_drawio_panel((payload) =>
+            {
+                open_drawio_panel(Object.assign({}, payload, { persist: 'view' })).catch(() =>
+                {
+                    show_toast('打开图纸面板失败');
+                });
             });
         }
     }
@@ -1074,11 +1182,25 @@
         show_toast('已恢复已移除的项目');
     }
 
+    async function load_app_version()
+    {
+        try
+        {
+            state.app_version = await api.get_version();
+        }
+        catch (err)
+        {
+            state.app_version = '';
+        }
+        ui.app_version.textContent = state.app_version ? '版本 V' + state.app_version : '';
+    }
+
     async function show_about_dialog()
     {
         await open_modal({
             title: '关于 HTMLNotes',
             description: [
+                '软件版本：V' + (state.app_version || '未知'),
                 '版权 © 2026 aliangdev（微信公众号「启源领视」）',
                 '联系方式：aliangdev@163.com',
                 '',
@@ -1640,6 +1762,558 @@
         open_script_edit_view();
     }
 
+    function build_drawio_markup(data_url, name, page)
+    {
+        const label = escape_attr(name || '图纸');
+        const id = 'd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        const page_value = Number(page) || 1;
+        return '<figure data-drawio-id="' + id + '" data-drawio-name="' + label + '" data-drawio-page="' + page_value + '" title="浏览模式单击、编辑模式双击用 draw.io 编辑；Shift+双击在应用内编辑"><img src="' + data_url + '" alt="' + label + '" style="max-width:100%"></figure><p><br></p>';
+    }
+
+    function insert_drawio_markup(markup)
+    {
+        if (!markup)
+        {
+            return;
+        }
+        if (state.current && state.current.kind === 'html')
+        {
+            if (state.mode === 'edit' && state.script_edit)
+            {
+                api.script_edit_command('insertHTML', markup).catch(() =>
+                {
+                    show_toast('插入图纸失败');
+                });
+                return;
+            }
+            if (state.mode === 'edit')
+            {
+                const doc = get_external_doc();
+                if (!doc || !doc.body)
+                {
+                    return;
+                }
+                ui.external_frame.focus();
+                restore_external_selection(doc);
+                if (!state.external_range)
+                {
+                    place_external_caret_at_end(doc);
+                }
+                doc.execCommand('insertHTML', false, markup);
+                for (const image of doc.querySelectorAll('img'))
+                {
+                    image.setAttribute('draggable', 'false');
+                }
+                handle_external_input();
+                return;
+            }
+        }
+
+        restore_selection();
+        ui.note_body.focus();
+        if (!state.last_range)
+        {
+            place_caret_at_end();
+        }
+        document.execCommand('insertHTML', false, markup);
+        handle_body_input();
+    }
+
+    async function insert_drawio()
+    {
+        if (!state.current || state.mode === 'browse' || state.drawio_pending)
+        {
+            return;
+        }
+        const picked = await api.drawio_pick();
+        if (!picked)
+        {
+            return;
+        }
+
+        state.drawio_pending = true;
+        set_save_status('正在生成图纸…', 'saving');
+        try
+        {
+            let generated = await api.drawio_generate({ sourcePath: picked.path, page: 1 });
+            if (generated && generated.ok === false && generated.reason === 'not-found')
+            {
+                const chosen = await choose_drawio_executable();
+                if (!chosen)
+                {
+                    return;
+                }
+                generated = await api.drawio_generate({ sourcePath: picked.path, page: 1 });
+            }
+            if (!generated || generated.ok === false || !generated.dataUrl)
+            {
+                throw new Error('无法生成图纸预览');
+            }
+            insert_drawio_markup(build_drawio_markup(generated.dataUrl, generated.name || picked.name, 1));
+            show_toast('已插入图纸');
+        }
+        catch (err)
+        {
+            show_toast('插入图纸失败：' + error_message(err));
+        }
+        finally
+        {
+            state.drawio_pending = false;
+            set_save_status(state.dirty ? '未保存' : '已保存', state.dirty ? 'dirty' : 'saved');
+        }
+    }
+
+    function decode_svg_data_url(src)
+    {
+        const match = /^data:image\/svg\+xml;base64,([\s\S]+)$/i.exec(String(src || ''));
+        if (!match)
+        {
+            return '';
+        }
+        try
+        {
+            const binary = atob(match[1]);
+            const bytes = new Uint8Array(binary.length);
+            for (let index = 0; index < binary.length; index += 1)
+            {
+                bytes[index] = binary.charCodeAt(index);
+            }
+            return new TextDecoder('utf-8').decode(bytes);
+        }
+        catch (err)
+        {
+            return '';
+        }
+    }
+
+    function is_drawio_svg(svg)
+    {
+        return svg.indexOf('mxfile') >= 0 && /\scontent="/.test(svg);
+    }
+
+    function drawio_payload_from_node(node)
+    {
+        const holder = node && node.closest ? node.closest('[data-drawio-id]') : null;
+        if (holder)
+        {
+            const image = holder.tagName === 'IMG' ? holder : holder.querySelector('img');
+            if (!image)
+            {
+                return null;
+            }
+            return {
+                id: holder.getAttribute('data-drawio-id') || '',
+                name: holder.getAttribute('data-drawio-name') || image.getAttribute('alt') || '',
+                page: Number(holder.getAttribute('data-drawio-page')) || 1,
+                dataUrl: image.getAttribute('src') || '',
+                oldSrc: image.getAttribute('src') || '',
+            };
+        }
+
+        const image = node && node.closest ? node.closest('img') : null;
+        if (!image)
+        {
+            return null;
+        }
+        const src = image.getAttribute('src') || '';
+        const svg = decode_svg_data_url(src);
+        if (!is_drawio_svg(svg))
+        {
+            return null;
+        }
+        const id = 'd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        const name = image.getAttribute('alt') || '图纸';
+        image.setAttribute('data-drawio-id', id);
+        image.setAttribute('data-drawio-name', name);
+        image.setAttribute('title', '单击用 draw.io 编辑；Shift+单击在应用内编辑');
+        image.style.cursor = 'pointer';
+        return {
+            id: id,
+            name: name,
+            page: 1,
+            dataUrl: src,
+            oldSrc: src,
+        };
+    }
+
+    function handle_drawio_click(event, persist)
+    {
+        if (!state.current || state.mode !== 'edit')
+        {
+            return;
+        }
+        const payload = drawio_payload_from_node(event.target);
+        if (!payload || !payload.id)
+        {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.shiftKey)
+        {
+            open_drawio_panel(Object.assign({}, payload, { persist: persist })).catch(() =>
+            {
+                show_toast('打开图纸面板失败');
+            });
+            return;
+        }
+        const now = Date.now();
+        if (state.drawio_open_guard && state.drawio_open_guard.id === payload.id && now - state.drawio_open_guard.time < 1200)
+        {
+            return;
+        }
+        state.drawio_open_guard = { id: payload.id, time: now };
+        open_drawio_editor(Object.assign({}, payload, { persist: persist })).catch(() =>
+        {
+            show_toast('打开 draw.io 失败');
+        });
+    }
+
+    async function open_drawio_editor(payload)
+    {
+        try
+        {
+            const request = Object.assign({}, payload, {
+                noteId: state.current ? state.current.id : '',
+            });
+            let result = await api.drawio_open(request);
+            if (result && result.ok === false && result.reason === 'not-found')
+            {
+                const chosen = await choose_drawio_executable();
+                if (!chosen)
+                {
+                    return;
+                }
+                result = await api.drawio_open(request);
+            }
+            if (result && result.ok === false)
+            {
+                show_toast('打开 draw.io 失败');
+            }
+        }
+        catch (err)
+        {
+            show_toast('打开 draw.io 失败：' + error_message(err));
+        }
+    }
+
+    async function choose_drawio_executable()
+    {
+        try
+        {
+            const chosen = await api.drawio_choose();
+            if (!chosen || !chosen.path)
+            {
+                show_toast('未选择 draw.io 程序');
+                return false;
+            }
+            return true;
+        }
+        catch (err)
+        {
+            show_toast('选择 draw.io 失败：' + error_message(err));
+            return false;
+        }
+    }    function apply_drawio_to_editor(id, data_url, persist)
+    {
+        if (persist === 'browse' || state.mode === 'browse' || !id || !data_url)
+        {
+            return;
+        }
+        if (state.current && state.current.kind === 'app')
+        {
+            const figure = ui.note_body.querySelector('[data-drawio-id="' + id + '"]');
+            const image = figure ? figure.querySelector('img') : null;
+            if (image)
+            {
+                image.setAttribute('src', data_url);
+                handle_body_input();
+            }
+            return;
+        }
+        if (!state.current || state.current.kind !== 'html' || state.mode !== 'edit')
+        {
+            return;        }
+        if (state.script_edit)
+        {
+            api.script_edit_apply_drawio({ id: id, dataUrl: data_url }).catch(() =>
+            {
+                show_toast('更新图纸失败');
+            });
+            return;
+        }
+        const doc = get_external_doc();
+        const figure = doc ? doc.querySelector('[data-drawio-id="' + id + '"]') : null;
+        const image = figure ? figure.querySelector('img') : null;
+        if (image)
+        {
+            image.setAttribute('src', data_url);
+            handle_external_input();
+        }
+    }
+
+    async function open_drawio_panel(payload)
+    {
+        const data = payload || {};
+        if (!data.dataUrl)
+        {
+            show_toast('没有可读取的图纸预览');
+            return;
+        }
+        try
+        {
+            const extracted = await api.drawio_extract({ dataUrl: data.dataUrl });
+            state.drawio_panel = {
+                id: data.id || '',
+                name: data.name || '图纸',
+                page: Number(data.page) || 1,
+                persist: data.persist === 'browse' ? 'browse' : 'view',
+                oldSrc: data.oldSrc || '',
+            };
+            ui.drawio_panel_title.textContent = (data.name || '图纸') + ' · 图纸源码';
+            ui.drawio_panel_preview.src = data.dataUrl;
+            ui.drawio_panel_xml.value = extracted && extracted.xml ? extracted.xml : '';
+            ui.drawio_panel_status.textContent = '';
+            ui.drawio_panel.hidden = false;
+            if (state.mode === 'browse')
+            {
+                hide_browse_view();
+            }
+            else if (is_script_edit_active())
+            {
+                api.browse_hide().catch(() => {});
+            }
+        }
+        catch (err)
+        {
+            show_toast('读取图纸失败：' + error_message(err));
+        }
+    }
+
+    function close_drawio_panel()
+    {
+        if (ui.drawio_panel.hidden)
+        {
+            return;
+        }
+        ui.drawio_panel.hidden = true;
+        state.drawio_panel = null;
+        if (state.mode === 'browse')
+        {
+            show_browse_view();
+        }
+        else if (is_script_edit_active())
+        {            show_scripted_view();        }
+    }
+
+    async function apply_drawio_panel()
+    {
+        const panel = state.drawio_panel;
+        if (!panel)
+        {
+            return;
+        }
+        const xml = ui.drawio_panel_xml.value;
+        if (!xml.trim())
+        {
+            show_toast('图纸源码不能为空');
+            return;
+        }
+        ui.drawio_panel_status.textContent = '正在应用…';
+        try
+        {
+            const generated = await api.drawio_apply({
+                id: panel.id,
+                name: panel.name,
+                xml: xml,
+                page: panel.page,
+                persist: panel.persist,
+                oldSrc: panel.oldSrc,
+            });
+            if (!generated || !generated.dataUrl)
+            {
+                throw new Error('生成预览失败');
+            }
+            ui.drawio_panel_preview.src = generated.dataUrl;
+            apply_drawio_to_editor(panel.id, generated.dataUrl, panel.persist);
+            ui.drawio_panel_status.textContent = '已应用';
+        }
+        catch (err)
+        {
+            ui.drawio_panel_status.textContent = '应用失败';
+            show_toast('应用图纸失败：' + error_message(err));
+        }
+    }
+
+    async function open_drawio_from_panel()
+    {
+        const panel = state.drawio_panel;
+        if (!panel)
+        {
+            return;
+        }
+        await open_drawio_editor({
+            id: panel.id,
+            name: panel.name,
+            xml: ui.drawio_panel_xml.value,
+            persist: panel.persist,
+            oldSrc: panel.oldSrc,
+        });
+    }
+
+    async function export_drawio_source()
+    {
+        const panel = state.drawio_panel;
+        if (!panel)
+        {
+            return;
+        }
+        try
+        {
+            const result = await api.drawio_export_source({
+                name: panel.name,
+                xml: ui.drawio_panel_xml.value,
+            });
+            if (result && result.path)
+            {
+                show_toast('已导出图纸文件');
+            }
+        }
+        catch (err)
+        {
+            show_toast('导出图纸失败：' + error_message(err));
+        }
+    }
+
+    function handle_drawio_updated(payload)
+    {
+        if (!payload || !payload.id || !payload.dataUrl)
+        {
+            return;
+        }
+        apply_drawio_to_editor(payload.id, payload.dataUrl, state.mode === 'browse' ? 'browse' : 'view');
+        if (state.drawio_panel && state.drawio_panel.id === payload.id)
+        {
+            ui.drawio_panel_preview.src = payload.dataUrl;
+            api.drawio_extract({ dataUrl: payload.dataUrl }).then((extracted) =>
+            {
+                if (extracted && typeof extracted.xml === 'string' && !ui.drawio_panel.hidden)
+                {
+                    ui.drawio_panel_xml.value = extracted.xml;
+                }
+            }).catch(() => {});
+        }
+    }
+
+    function read_sidebar_hidden()
+    {
+        try
+        {
+            return window.localStorage.getItem('htmlnotes:sidebar-hidden') === '1';
+        }
+        catch (err)
+        {
+            return false;
+        }
+    }
+
+    function apply_sidebar_state()
+    {
+        document.body.classList.toggle('sidebar-hidden', state.sidebar_hidden);
+        ui.sidebar_toggle_btn.setAttribute('aria-pressed', state.sidebar_hidden ? 'true' : 'false');
+        ui.sidebar_toggle_btn.title = state.sidebar_hidden ? '显示侧边栏' : '隐藏侧边栏';
+        ui.sidebar_restore_btn.hidden = !state.sidebar_hidden;
+    }
+
+    function toggle_sidebar()
+    {
+        state.sidebar_hidden = !state.sidebar_hidden;
+        try
+        {
+            window.localStorage.setItem('htmlnotes:sidebar-hidden', state.sidebar_hidden ? '1' : '0');
+        }
+        catch (err)
+        {
+            /* 忽略存储失败 */
+        }
+        apply_sidebar_state();
+    }
+
+    function read_toc_hidden()
+    {
+        try
+        {
+            return window.localStorage.getItem('htmlnotes:toc-hidden') === '1';
+        }
+        catch (err)
+        {
+            return false;
+        }
+    }
+
+    function save_toc_hidden()
+    {
+        try
+        {
+            window.localStorage.setItem('htmlnotes:toc-hidden', state.toc_hidden ? '1' : '0');
+        }
+        catch (err)
+        {
+            /* 忽略存储失败 */
+        }
+    }
+
+    function update_toc_button()
+    {
+        const is_html = !!(state.current && state.current.kind === 'html');
+        ui.toc_toggle_btn.hidden = !(is_html && state.toc_available);
+        ui.toc_toggle_btn.setAttribute('aria-pressed', state.toc_hidden ? 'true' : 'false');
+        ui.toc_toggle_btn.title = state.toc_hidden ? '显示页面目录' : '隐藏页面目录';
+    }
+
+    function apply_toc_in_iframe()
+    {
+        if (!state.current || state.current.kind !== 'html' || state.mode !== 'edit' || state.script_edit)
+        {
+            return;
+        }
+        const doc = get_external_doc();
+        if (!doc || !doc.documentElement)
+        {
+            return;
+        }
+        let style = doc.getElementById('hn-toc-style');
+        if (!style)
+        {
+            style = doc.createElement('style');
+            style.id = 'hn-toc-style';
+            style.textContent = 'html.hn-hide-toc nav.toc, html.hn-hide-toc .toc, html.hn-hide-toc #toc, html.hn-hide-toc aside.toc, html.hn-hide-toc .table-of-contents { display: none !important; }';
+            (doc.head || doc.documentElement).appendChild(style);
+        }
+        const toc = doc.querySelector('nav.toc, .toc, #toc, aside.toc, .table-of-contents, nav[aria-label*="目录"]');
+        state.toc_available = !!toc;
+        doc.documentElement.classList.toggle('hn-hide-toc', state.toc_hidden);
+        update_toc_button();
+    }
+
+    function toggle_toc()
+    {
+        state.toc_hidden = !state.toc_hidden;
+        save_toc_hidden();
+        if (state.current && state.current.kind === 'html')
+        {
+            if (state.mode === 'browse' || is_script_edit_active())
+            {
+                api.toc_set({ hidden: state.toc_hidden }).catch(() => {});
+            }
+            else
+            {
+                apply_toc_in_iframe();
+            }
+        }
+        update_toc_button();
+    }
+
     function scroll_active_into_view()
     {
         if (!state.current)
@@ -1997,8 +2671,7 @@
     }
 
     function set_editor_content(content)
-    {
-        const clean = sanitize_html(content || '');
+    {        const clean = sanitize_html(content || '');
         ui.note_body.innerHTML = clean || '<p><br></p>';
         normalize_images();
         refresh_placeholder();
@@ -2066,6 +2739,16 @@
         {
             schedule_scripted_bounds();
         }
+
+        if (!is_external)
+        {
+            state.toc_available = false;
+        }
+        else if (is_external_edit && !use_script_edit)
+        {
+            apply_toc_in_iframe();
+        }
+        update_toc_button();
     }
 
     async function set_mode(mode)
@@ -2397,6 +3080,10 @@
         });
         doc.addEventListener('drop', handle_external_drop);
         doc.addEventListener('selectionchange', handle_external_selection_change);
+        doc.addEventListener('click', (event) =>
+        {
+            handle_drawio_click(event, 'view');
+        }, true);
     }
 
     function serialize_external_document()
@@ -2412,7 +3099,7 @@
         }
 
         const clone = doc.documentElement.cloneNode(true);
-        clone.querySelectorAll(`#${EXTERNAL_BASE_ID}, #${EXTERNAL_STYLE_ID}`).forEach((node) =>
+        clone.querySelectorAll(`#${EXTERNAL_BASE_ID}, #${EXTERNAL_STYLE_ID}, #hn-toc-style`).forEach((node) =>
         {
             node.remove();
         });
@@ -2421,6 +3108,7 @@
             image.classList.remove('hn-selected');
         });
         clone.classList.remove('hn-empty');
+        clone.classList.remove('hn-hide-toc');
         return '<!DOCTYPE html>\n' + clone.outerHTML;
     }
 
@@ -3325,9 +4013,7 @@
         clear_image_selection();
         state.selected_image = image;
         image.classList.add('hn-selected');
-        position_image_toolbar();
-    }
-
+        position_image_toolbar();    }
     function clear_image_selection()
     {
         if (state.selected_image)
@@ -3468,7 +4154,6 @@
         {
             return;
         }
-
         if (state.current.kind === 'html')
         {
             if (state.script_edit)
@@ -3535,10 +4220,8 @@
             }
 
             ui.external_frame.focus();
-            const selection = doc.getSelection();
-            if (saved_range)
-            {
-                selection.removeAllRanges();
+            const selection = doc.getSelection();            if (saved_range)
+            {                selection.removeAllRanges();
                 selection.addRange(saved_range);
             }
             else
@@ -3687,6 +4370,12 @@
 
     function handle_document_keydown(event)
     {
+        if (!ui.drawio_panel.hidden && event.key === 'Escape')
+        {
+            event.preventDefault();
+            close_drawio_panel();
+            return;
+        }
         if (!ui.modal_overlay.hidden)
         {
             if (event.key === 'Escape')
