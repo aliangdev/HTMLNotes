@@ -1396,6 +1396,17 @@ function register_ipc_handlers()
         set_browse_bounds(bounds);
     });
 
+    ipcMain.handle('script-edit:table', async (event, payload) =>
+    {
+        if (!script_edit_active || !browse_view)
+        {
+            return { ok: false };
+        }
+        browse_view.webContents.focus();
+        browse_view.webContents.send('hn-edit:table', payload || {});
+        return { ok: true };
+    });
+
     ipcMain.handle('script-edit:command', async (event, command, value) =>
     {
         if (!script_edit_active || !browse_view)

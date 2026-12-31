@@ -8,10 +8,12 @@
 - **三种模式**：浏览、编辑、源码。外部网页默认进入「浏览」模式，以 `file://` 顶层文档加载并启用脚本；「编辑」模式提供所见即所得编辑并关闭脚本；「源码」模式提供完整 HTML 源码与实时预览。
 - **脚本渲染开关**：外部 HTML 的「编辑」模式下可点顶栏「脚本渲染」开关，让页面脚本参与渲染，布局与浏览模式一致，同时可直接在页面上编辑；关闭后回退到禁用脚本的快捷编辑，开关状态会被记住。
 - **外部 HTML 渲染**：浏览模式使用真实文件地址加载，页面以自身的相对路径解析 CSS、图片和脚本，不使用 canonical/og:url 改写页面基准地址。
-- **文件管理**：新建、导入文件/文件夹、删除到系统回收站、从列表移除与一键恢复。导入单文件时会自动复制同名的 `_files`/`.files` 资源目录，保留“网页另存为”的样式、图片与脚本。
+- **文件管理**：新建、导入文件/文件夹、删除到系统回收站、从列表移除与一键恢复。导入单文件时会自动复制同名的 `_files`/`.files` 资源目录，以及 HTML 里引用到的本地资源（如 `assets/`、`_shared/` 目录与同目录的 CSS/脚本），保留“网页另存为”和多文件网页的样式、图片、脚本与字体。
 - **图片支持**：工具栏插入、剪贴板粘贴、拖拽入正文，支持对齐与删除。
+- **表格**：工具栏「表格」下拉可插入 N×M 表格、在当前单元格上/下插行、左/右插列、删除行/列或整表，输出标准 `<table>`。
+- **Markdown 快捷输入**：编辑时行首输入 `# `、`## `、`### `、`- `、`> ` 或三个反引号，会即时转换成标题、列表、引用与代码块，结果仍是标准 HTML。
 - **draw.io 图纸**：工具栏「插入图纸」把 `.drawio` 渲染为内嵌 SVG（Base64，HTML 仍是单文件）；也支持直接粘贴/嵌入的 draw.io SVG（自动识别内嵌图纸数据）。单击图纸用 draw.io 编辑，`Shift + 单击` 打开应用内图纸源码面板；保存后自动回写并刷新。
-- **可折叠界面**：顶栏按钮可以隐藏/显示左侧笔记栏；打开带目录的外部网页时，顶栏会出现「目录」按钮，可一键隐藏/显示网页自身的目录栏。
+- **可折叠界面**：顶栏按钮可以隐藏/显示左侧笔记栏；打开带目录的外部网页时，顶栏会出现「目录」按钮，可一键隐藏/显示网页自身的目录栏，隐藏后正文自动占满宽度（兼容两栏网格布局的文档）。
 - **自动保存**：停止输入后自动保存，`Ctrl + S` 立即保存。
 - **笔记索引**：自动生成 `notes-index.json`，方便其他工具或 Agent 按文件名、标题定位 HTML 文件。
 - **本地优先**：所有笔记保存在本地，不上传云端。
@@ -27,12 +29,12 @@
 
 ## 下载
 
-当前版本：**V1.0.2**（Windows x64）
+当前版本：**V1.0.3**（Windows x64）
 
 | 版本 | 下载 |
 | --- | --- |
-| 免安装便携版 | [HTMLNotes-1.0.2-portable.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.2/HTMLNotes-1.0.2-portable.exe) |
-| Windows 安装包 | [HTMLNotes-Setup-1.0.2.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.2/HTMLNotes-Setup-1.0.2.exe) |
+| 免安装便携版 | [HTMLNotes-1.0.3-portable.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.3/HTMLNotes-1.0.3-portable.exe) |
+| Windows 安装包 | [HTMLNotes-Setup-1.0.3.exe](https://github.com/aliangdev/HTMLNotes/releases/download/v1.0.3/HTMLNotes-Setup-1.0.3.exe) |
 
 - [查看全部 Release](https://github.com/aliangdev/HTMLNotes/releases)
 - 应用未做代码签名，Windows SmartScreen 可能提示“未知发布者”，选择“仍要运行”即可。

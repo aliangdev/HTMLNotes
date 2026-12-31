@@ -989,6 +989,24 @@ body.sidebar-hidden .sidebar
     color: var(--text-strong);
 }
 
+.table-select
+{
+    height: 26px;
+    max-width: 94px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: #ffffff;
+    color: var(--text-soft);
+    font-size: 12px;
+}
+
+.table-select:hover
+{
+    border-color: #d8d6d2;
+    color: var(--text-strong);
+}
+
 .tool-glyph
 {
     font-size: 13px;

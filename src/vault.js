@@ -333,6 +333,12 @@ async function find_html_files(vault_path, rel)
     return found;
 }
 
+function to_directory_url(file_path)
+{
+    const url = pathToFileURL(path.dirname(file_path)).href;
+    return url.endsWith('/') ? url : url + '/';
+}
+
 async function read_note(vault_path, note_id)
 {
     const file_path = resolve_note_path(vault_path, note_id);
@@ -363,7 +369,7 @@ async function read_note(vault_path, note_id)
         title: title,
         kind: 'html',
         html: raw,
-        base_url: pathToFileURL(file_path).href,
+        base_url: to_directory_url(file_path),
         updated: stat.mtimeMs,
     };
 }
@@ -621,6 +627,88 @@ async function find_page_assets(source_path)
     return '';
 }
 
+const LOCAL_REF_RE = /\b(?:src|href|poster)\s*=\s*["']([^"']+)["']/gi;
+const CSS_URL_REF_RE = /url\(\s*["']?([^"')]+)["']?\s*\)/gi;
+
+function is_local_reference(value)
+{
+    const ref = String(value || '').trim();
+    if (!ref || ref.startsWith('#') || ref.startsWith('//'))
+    {
+        return false;
+    }
+    return !/^[a-z][a-z0-9+.-]*:/i.test(ref);
+}
+
+function collect_reference_roots(html)
+{
+    const roots = new Set();
+    const text = String(html || '');
+    for (const pattern of [LOCAL_REF_RE, CSS_URL_REF_RE])
+    {
+        pattern.lastIndex = 0;
+        let match = pattern.exec(text);
+        while (match)
+        {
+            const ref = match[1].trim();
+            if (is_local_reference(ref))
+            {
+                const clean = ref.split('#')[0].split('?')[0].replace(/\\/g, '/');
+                const normalized = path.posix.normalize(clean);
+                if (normalized && normalized !== '.' && !normalized.startsWith('..'))
+                {
+                    roots.add(normalized.split('/')[0]);
+                }
+            }
+            match = pattern.exec(text);
+        }
+    }
+    return Array.from(roots);
+}
+
+async function copy_local_references(source_path, target_dir, html_text)
+{
+    const source_dir = path.dirname(source_path);
+    for (const root of collect_reference_roots(html_text))
+    {
+        if (IGNORED_DIRS.has(root) || !root)
+        {
+            continue;
+        }
+        const from = path.join(source_dir, root);
+        const to = path.join(target_dir, root);
+        let stat = null;
+        try
+        {
+            stat = await fs.stat(from);
+        }
+        catch (err)
+        {
+            continue;
+        }
+        if (stat.isDirectory())
+        {
+            await fs.cp(from, to, {
+                recursive: true,
+                force: false,
+                errorOnExist: false,
+                filter: (item) => !IGNORED_DIRS.has(path.basename(item)),
+            });
+        }
+        else if (stat.isFile())
+        {
+            try
+            {
+                await fs.access(to);
+            }
+            catch (err)
+            {
+                await fs.copyFile(from, to);
+            }
+        }
+    }
+}
+
 async function import_files(vault_path, parent_rel, source_paths)
 {
     const parent = normalize_rel(parent_rel);
@@ -642,6 +730,9 @@ async function import_files(vault_path, parent_rel, source_paths)
         }
         const destination = await unique_file_destination(target_dir, path.basename(source_path));
         await fs.copyFile(source_path, destination);
+
+        const html_text = await fs.readFile(source_path, 'utf8').catch(() => '');
+        await copy_local_references(source_path, target_dir, html_text);
 
         const assets_dir = await find_page_assets(source_path);
         if (assets_dir)

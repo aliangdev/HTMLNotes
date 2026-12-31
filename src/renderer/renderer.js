@@ -61,6 +61,7 @@
         link_btn: document.getElementById('link-btn'),
         image_btn: document.getElementById('image-btn'),
         drawio_btn: document.getElementById('drawio-btn'),
+        table_select: document.getElementById('table-select'),
         note_body: document.getElementById('note-body'),
         external_frame: document.getElementById('external-frame'),
         source_view: document.getElementById('source-view'),
@@ -127,6 +128,8 @@
         last_range: null,
         external_range: null,
         external_ready: false,
+        chart_hint_shown: false,
+        markdown_busy: false,
         external_token: 0,
         select_token: 0,
         busy: false,
@@ -362,6 +365,13 @@
             {
                 show_toast('插入图纸失败：' + error_message(err));
             });
+        });
+
+        ui.table_select.addEventListener('change', () =>
+        {
+            const action = ui.table_select.value;
+            ui.table_select.value = '';
+            handle_table_action(action);
         });
 
         ui.sidebar_toggle_btn.addEventListener('click', toggle_sidebar);
@@ -1405,6 +1415,7 @@
         state.last_range = null;
         state.external_range = null;
         state.external_ready = false;
+        state.chart_hint_shown = false;
 
         ui.empty_state.hidden = true;
         ui.note_view.hidden = false;
@@ -2287,10 +2298,14 @@
         {
             style = doc.createElement('style');
             style.id = 'hn-toc-style';
-            style.textContent = 'html.hn-hide-toc nav.toc, html.hn-hide-toc .toc, html.hn-hide-toc #toc, html.hn-hide-toc aside.toc, html.hn-hide-toc .table-of-contents { display: none !important; }';
+            style.textContent = 'html.hn-hide-toc nav.toc, html.hn-hide-toc .toc, html.hn-hide-toc #toc, html.hn-hide-toc aside.toc, html.hn-hide-toc .table-of-contents { display: none !important; }\nhtml.hn-hide-toc .hn-toc-host { grid-template-columns: minmax(0, 1fr) !important; }';
             (doc.head || doc.documentElement).appendChild(style);
         }
         const toc = doc.querySelector('nav.toc, .toc, #toc, aside.toc, .table-of-contents, nav[aria-label*="目录"]');
+        if (toc && toc.parentElement)
+        {
+            toc.parentElement.classList.add('hn-toc-host');
+        }
         state.toc_available = !!toc;
         doc.documentElement.classList.toggle('hn-hide-toc', state.toc_hidden);
         update_toc_button();
@@ -3051,6 +3066,11 @@
                     state.external_ready = true;
                     clear_toolbar_state();
                     refresh_external_empty();
+                    if (!state.chart_hint_shown && doc.querySelector('pre.mermaid'))
+                    {
+                        state.chart_hint_shown = true;
+                        show_toast('该文档含 Mermaid 图表，打开「脚本渲染」可显示图形');
+                    }
                     finish(true);
                 }
                 catch (err)
@@ -3103,6 +3123,10 @@
         {
             node.remove();
         });
+        clone.querySelectorAll('.hn-toc-host').forEach((node) =>
+        {
+            node.classList.remove('hn-toc-host');
+        });
         clone.querySelectorAll('img.hn-selected').forEach((image) =>
         {
             image.classList.remove('hn-selected');
@@ -3129,6 +3153,11 @@
         if (!state.current || state.current.kind !== 'html' || state.mode !== 'edit')
         {
             return;
+        }
+        const doc = get_external_doc();
+        if (doc)
+        {
+            maybe_convert_markdown(doc, doc.body);
         }
         refresh_external_empty();
         update_word_count();
@@ -3368,6 +3397,7 @@
 
     function handle_body_input()
     {
+        maybe_convert_markdown(document, ui.note_body);
         refresh_placeholder();
         update_word_count();
         schedule_save();
@@ -4092,6 +4122,338 @@
         {
             handle_body_input();
         }
+    }
+
+    const MARKDOWN_RULES = [
+        { pattern: /^(#{1,3})\s$/, block: (match) => '<h' + match[1].length + '>' },
+        { pattern: /^(>)\s$/, block: () => '<blockquote>' },
+        { pattern: /^`{3}$/, block: () => '<pre>' },
+        { pattern: /^([-*])\s$/, list: 'insertUnorderedList' },
+    ];
+
+    function caret_at_block_end(doc, block, range)
+    {
+        const probe = doc.createRange();
+        probe.selectNodeContents(block);
+        try
+        {
+            probe.setEnd(range.startContainer, range.startOffset);
+        }
+        catch (err)
+        {
+            return false;
+        }
+        return probe.toString().length === (block.textContent || '').length;
+    }
+
+    function maybe_convert_markdown(doc, root)
+    {
+        if (state.markdown_busy || !doc || !root)
+        {
+            return false;
+        }
+        const selection = doc.getSelection();
+        if (!selection || selection.rangeCount === 0 || !selection.isCollapsed)
+        {
+            return false;
+        }
+        const range = selection.getRangeAt(0);
+        const node = range.startContainer;
+        const element = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+        if (!element || !root.contains(element))
+        {
+            return false;
+        }
+        const block = element.closest('p, div, h1, h2, h3, h4, h5, h6, blockquote, pre');
+        if (!block || block === root || !root.contains(block))
+        {
+            return false;
+        }
+        const text = block.textContent || '';
+        for (const rule of MARKDOWN_RULES)
+        {
+            const match = rule.pattern.exec(text);
+            if (!match || !caret_at_block_end(doc, block, range))
+            {
+                continue;
+            }
+            state.markdown_busy = true;
+            try
+            {
+                block.textContent = '';
+                const caret = doc.createRange();
+                caret.selectNodeContents(block);
+                caret.collapse(true);
+                selection.removeAllRanges();
+                selection.addRange(caret);
+                if (rule.list)
+                {
+                    doc.execCommand(rule.list, false, null);
+                }
+                else
+                {
+                    doc.execCommand('formatBlock', false, rule.block(match));
+                }
+            }
+            catch (err)
+            {
+                /* 转换失败时保留原文 */
+            }
+            state.markdown_busy = false;
+            return true;
+        }
+        return false;
+    }
+
+    function current_table_context(doc)
+    {
+        const selection = doc.getSelection();
+        if (!selection || selection.rangeCount === 0 || !selection.anchorNode)
+        {
+            return null;
+        }
+        const node = selection.anchorNode;
+        const element = node.nodeType === 1 ? node : node.parentElement;
+        const cell = element ? element.closest('td, th') : null;
+        if (!cell)
+        {
+            return null;
+        }
+        const table = cell.closest('table');
+        if (!table)
+        {
+            return null;
+        }
+        return { cell: cell, row: cell.parentElement, table: table };
+    }
+
+    function build_table_markup(rows, cols)
+    {
+        const parts = ['<table><thead><tr>'];
+        for (let column = 0; column < cols; column += 1)
+        {
+            parts.push('<th>列 ' + (column + 1) + '</th>');
+        }
+        parts.push('</tr></thead><tbody>');
+        for (let row = 1; row < rows; row += 1)
+        {
+            parts.push('<tr>');
+            for (let column = 0; column < cols; column += 1)
+            {
+                parts.push('<td><br></td>');
+            }
+            parts.push('</tr>');
+        }
+        parts.push('</tbody></table><p><br></p>');
+        return parts.join('');
+    }
+
+    function place_caret_in(doc, element)
+    {
+        try
+        {
+            const range = doc.createRange();
+            range.selectNodeContents(element);
+            range.collapse(true);
+            const selection = doc.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+        catch (err)
+        {
+            /* 无法定位光标时忽略 */
+        }
+    }
+
+    function fill_row_cells(doc, source_row, target_row)
+    {
+        const count = source_row.cells.length;
+        const header = !!source_row.parentElement && source_row.parentElement.tagName === 'THEAD';
+        for (let index = 0; index < count; index += 1)
+        {
+            const cell = doc.createElement(header ? 'th' : 'td');
+            cell.innerHTML = '<br>';
+            target_row.appendChild(cell);
+        }
+    }
+
+    function run_table_action(doc, action)
+    {
+        const context = current_table_context(doc);
+        if (!context)
+        {
+            return false;
+        }
+        const table = context.table;
+        if (action === 'row-above' || action === 'row-below')
+        {
+            const index = context.row.rowIndex + (action === 'row-below' ? 1 : 0);
+            const inserted = table.insertRow(index);
+            fill_row_cells(doc, context.row, inserted);
+            place_caret_in(doc, inserted.cells[0] || inserted);
+            return true;
+        }
+        if (action === 'col-left' || action === 'col-right')
+        {
+            const index = context.cell.cellIndex + (action === 'col-right' ? 1 : 0);
+            for (const each of Array.from(table.rows))
+            {
+                const header = !!each.parentElement && each.parentElement.tagName === 'THEAD';
+                const inserted = doc.createElement(header ? 'th' : 'td');
+                inserted.innerHTML = '<br>';
+                each.insertBefore(inserted, each.cells[index] || null);
+            }
+            return true;
+        }
+        if (action === 'row-delete')
+        {
+            if (table.rows.length <= 1)
+            {
+                table.remove();
+                return true;
+            }
+            table.deleteRow(context.row.rowIndex);
+            return true;
+        }
+        if (action === 'col-delete')
+        {
+            const index = context.cell.cellIndex;
+            const total = table.rows.length ? table.rows[0].cells.length : 0;
+            if (total <= 1)
+            {
+                table.remove();
+                return true;
+            }
+            for (const each of Array.from(table.rows))
+            {
+                if (each.cells[index])
+                {
+                    each.deleteCell(index);
+                }
+            }
+            return true;
+        }
+        if (action === 'table-delete')
+        {
+            table.remove();
+            return true;
+        }
+        return false;
+    }
+
+    async function insert_table_dialog()
+    {
+        const result = await open_modal({
+            title: '插入表格',
+            description: '输入行数与列数，例如 3×4。第一行会作为表头。',
+            input_value: '3×3',
+            placeholder: '3×3',
+            confirm_text: '插入',
+        });
+        if (!result.confirmed)
+        {
+            return;
+        }
+        const match = /(\d{1,2})\s*[x×*,\s]\s*(\d{1,2})/i.exec(String(result.value || '').trim());
+        if (!match)
+        {
+            show_toast('表格尺寸格式应为 3×3');
+            return;
+        }
+        const rows = Math.min(20, Math.max(1, Number(match[1])));
+        const cols = Math.min(12, Math.max(1, Number(match[2])));
+        if (state.current.kind === 'html' && state.script_edit)
+        {
+            api.script_edit_table({ action: 'insert', rows: rows, cols: cols }).catch(() => {});
+            return;
+        }
+        const markup = build_table_markup(rows, cols);
+        if (state.current.kind === 'html')
+        {
+            const doc = get_external_doc();
+            if (!doc)
+            {
+                return;
+            }
+            ui.external_frame.focus();
+            restore_external_selection(doc);
+            const selection = doc.getSelection();
+            if (!selection || selection.rangeCount === 0)
+            {
+                place_external_caret_at_end(doc);
+            }
+            try
+            {
+                doc.execCommand('insertHTML', false, markup);
+            }
+            catch (err)
+            {
+                /* 插入失败时忽略 */
+            }
+            handle_external_input();
+            update_external_toolbar_state();
+            return;
+        }
+        restore_selection();
+        ui.note_body.focus();
+        try
+        {
+            document.execCommand('insertHTML', false, markup);
+        }
+        catch (err)
+        {
+            /* 插入失败时忽略 */
+        }
+        handle_body_input();
+        update_toolbar_state();
+    }
+
+    function handle_table_action(action)
+    {
+        if (!state.current || state.mode !== 'edit' || !action)
+        {
+            return;
+        }
+        if (action === 'insert')
+        {
+            insert_table_dialog().catch((err) =>
+            {
+                show_toast('插入表格失败：' + error_message(err));
+            });
+            return;
+        }
+        if (state.current.kind === 'html' && state.script_edit)
+        {
+            api.script_edit_table({ action: action }).catch(() => {});
+            return;
+        }
+        if (state.current.kind === 'html')
+        {
+            const doc = get_external_doc();
+            if (!doc)
+            {
+                return;
+            }
+            ui.external_frame.focus();
+            restore_external_selection(doc);
+            if (!run_table_action(doc, action))
+            {
+                show_toast('请先把光标放到表格单元格内');
+                return;
+            }
+            handle_external_input();
+            update_external_toolbar_state();
+            return;
+        }
+        restore_selection();
+        ui.note_body.focus();
+        if (!run_table_action(document, action))
+        {
+            show_toast('请先把光标放到表格单元格内');
+            return;
+        }
+        handle_body_input();
+        update_toolbar_state();
     }
 
     function handle_image_action(action)

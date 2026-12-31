@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('htmlnotes', {
     script_edit_disable: () => ipcRenderer.invoke('script-edit:disable'),
     script_edit_set_bounds: (bounds) => ipcRenderer.send('script-edit:set-bounds', bounds),
     script_edit_command: (command, value) => ipcRenderer.invoke('script-edit:command', command, value),
+    script_edit_table: (payload) => ipcRenderer.invoke('script-edit:table', payload),
     script_edit_insert_image: (data_url) => ipcRenderer.invoke('script-edit:insert-image', data_url),
     script_edit_serialize: () => ipcRenderer.invoke('script-edit:serialize'),
     script_edit_focus: () => ipcRenderer.invoke('script-edit:focus'),
